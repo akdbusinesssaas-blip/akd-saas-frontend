@@ -203,6 +203,9 @@ export default function ClientDashboard() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {client?.plan_tier === 'trial' && (
+            <UpgradeButton client={client} userEmail={user.email} planTier="basic" onUpgraded={initDashboard} />
+          )}
           {client?.plan_tier !== 'pro' && (
             <UpgradeButton client={client} userEmail={user.email} planTier="pro" onUpgraded={initDashboard} />
           )}
