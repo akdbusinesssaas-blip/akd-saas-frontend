@@ -44,10 +44,22 @@ export default function ClientDashboard() {
   const [savingCatalog, setSavingCatalog] = useState(false);
   const [catalogMsg, setCatalogMsg] = useState('');
 
+  const [supplierDetails, setSupplierDetails] = useState({
+    contact_person: '',
+    gst: '',
+    phone: '',
+    email: '',
+    address: ''
+  });
+  const [savingSupplier, setSavingSupplier] = useState(false);
+  const [supplierMsg, setSupplierMsg] = useState('');
+
   const [selectedMap, setSelectedMap] = useState({});
+  const [quoteBuyerCompany, setQuoteBuyerCompany] = useState('');
   const [quoteBuyerName, setQuoteBuyerName] = useState('');
+  const [quoteBuyerGst, setQuoteBuyerGst] = useState('');
+  const [quoteBuyerPhone, setQuoteBuyerPhone] = useState('');
   const [quoteBuyerEmail, setQuoteBuyerEmail] = useState('');
-  const [quoteSupplierEmail, setQuoteSupplierEmail] = useState('');
   const [quoteBusy, setQuoteBusy] = useState(false);
   const [quoteActionMsg, setQuoteActionMsg] = useState('');
 
@@ -81,7 +93,6 @@ export default function ClientDashboard() {
       return;
     }
     setUser(authUser);
-    setQuoteSupplierEmail(authUser.email || '');
 
     if (authUser.email) {
       await supabase
@@ -123,6 +134,14 @@ export default function ClientDashboard() {
       setCompanyName(clientRow.company_name || '');
       setAiContext(clientRow.ai_business_context || '');
       setCatalog(Array.isArray(clientRow.quotation_catalog) ? clientRow.quotation_catalog : []);
+      const savedSup = clientRow.supplier_details || {};
+      setSupplierDetails({
+        contact_person: savedSup.contact_person || authUser.user_metadata?.full_name || '',
+        gst: savedSup.gst || '',
+        phone: savedSup.phone || authUser.user_metadata?.phone || '',
+        email: savedSup.email || authUser.email || '',
+        address: savedSup.address || ''
+      });
       await Promise.all([loadIntegrations(clientRow.id), loadLeads(clientRow.id)]);
     }
     setLoading(false);
@@ -195,6 +214,22 @@ export default function ClientDashboard() {
     setCatalog(updatedCatalog);
     setCatalogMsg(successText);
     return true;
+  }
+
+  async function handleSaveSupplierDetails() {
+    if (!client) return;
+    setSavingSupplier(true);
+    setSupplierMsg('');
+    const { error } = await supabase
+      .from('clients')
+      .update({ supplier_details: supplierDetails })
+      .eq('id', client.id);
+    setSavingSupplier(false);
+    if (error) {
+      setSupplierMsg(`Error: ${error.message}`);
+    } else {
+      setSupplierMsg('Supplier Details सेव हो गईं!');
+    }
   }
 
   async function handleAddCatalogItem() {
@@ -298,6 +333,7 @@ export default function ClientDashboard() {
       return {
         ...item,
         qty,
+        quantity: qty,
         gst_rate: gstRate,
         baseTotal,
         gstAmount,
@@ -314,7 +350,7 @@ export default function ClientDashboard() {
       setQuoteActionMsg('कृपया कम से कम 1 Product सेलेक्ट (Check) करें।');
       return;
     }
-    if (sendEmail && !quoteBuyerEmail.trim() && !quoteSupplierEmail.trim()) {
+    if (sendEmail && !quoteBuyerEmail.trim() && !supplierDetails.email.trim()) {
       setQuoteActionMsg('कृपया Buyer या Supplier का Email लिखें।');
       return;
     }
@@ -328,10 +364,15 @@ export default function ClientDashboard() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           clientId: client.id,
+          supplier: supplierDetails,
+          buyerCompany: quoteBuyerCompany.trim(),
           buyerName: quoteBuyerName.trim() || 'Valued Buyer',
+          buyerGst: quoteBuyerGst.trim(),
+          buyerPhone: quoteBuyerPhone.trim(),
           buyerEmail: quoteBuyerEmail.trim(),
-          supplierEmail: quoteSupplierEmail.trim(),
+          supplierEmail: supplierDetails.email.trim(),
           sendEmail,
+          mode: sendEmail ? 'email' : 'pdf',
           items: selectedItems
         })
       });
@@ -569,8 +610,59 @@ export default function ClientDashboard() {
             <div className="font-bold">Auto Quotation Rules:</div>
             <div>• अधिकतम <strong>1,000 Products</strong> और हर Product में <strong>50 तक Specifications</strong> डाल सकते हैं।</div>
             <div>• हर Product का <strong>GST %</strong> अलग से डाल सकते हैं (खाली छोड़ने पर <strong>18% GST</strong> लगेगा)।</div>
-            <div>• नीचे Products सेलेक्ट करके <strong>Quantity</strong> डालें और एक साथ <strong>PDF डाउनलोड</strong> या <strong>Buyer + Supplier को Email</strong> करें।</div>
             <div>• हर Quotation पर यह शर्त दिखेगी: <strong>Loading / Forwarding / Transportation charges extra as actual.</strong></div>
+          </div>
+
+          <div className="p-4 bg-white border rounded-xl space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="font-semibold text-sm">Supplier Details (एक बार Save करें)</h3>
+              <button
+                type="button"
+                disabled={savingSupplier}
+                onClick={handleSaveSupplierDetails}
+                className="px-3 py-1.5 bg-gray-900 text-white text-xs font-semibold rounded-lg disabled:opacity-50"
+              >
+                {savingSupplier ? 'Saving...' : 'Save Supplier Details'}
+              </button>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <input
+                type="text"
+                placeholder="Supplier Contact Person"
+                value={supplierDetails.contact_person}
+                onChange={(e) => setSupplierDetails({ ...supplierDetails, contact_person: e.target.value })}
+                className="p-2.5 border rounded-lg text-sm"
+              />
+              <input
+                type="text"
+                placeholder="Supplier GSTIN"
+                value={supplierDetails.gst}
+                onChange={(e) => setSupplierDetails({ ...supplierDetails, gst: e.target.value })}
+                className="p-2.5 border rounded-lg text-sm"
+              />
+              <input
+                type="text"
+                placeholder="Supplier Contact Number"
+                value={supplierDetails.phone}
+                onChange={(e) => setSupplierDetails({ ...supplierDetails, phone: e.target.value })}
+                className="p-2.5 border rounded-lg text-sm"
+              />
+              <input
+                type="email"
+                placeholder="Supplier Email ID"
+                value={supplierDetails.email}
+                onChange={(e) => setSupplierDetails({ ...supplierDetails, email: e.target.value })}
+                className="p-2.5 border rounded-lg text-sm"
+              />
+            </div>
+            <input
+              type="text"
+              placeholder="Supplier Full Address"
+              value={supplierDetails.address}
+              onChange={(e) => setSupplierDetails({ ...supplierDetails, address: e.target.value })}
+              className="w-full p-2.5 border rounded-lg text-sm"
+            />
+            {supplierMsg && <div className="text-xs font-medium text-green-700">{supplierMsg}</div>}
           </div>
 
           <div className="p-4 bg-white border rounded-xl space-y-3">
@@ -739,7 +831,7 @@ export default function ClientDashboard() {
           <div className="p-4 bg-white border rounded-xl space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b pb-3">
               <div className="text-sm font-semibold text-gray-900">
-                Multi-Product Quotation ({selectedItems.length} Selected)
+                Buyer Details &amp; Quotation ({selectedItems.length} Selected)
               </div>
               <div className="flex flex-wrap gap-3 text-xs">
                 <span>Base: <strong>₹{summaryBase.toFixed(2)}</strong></span>
@@ -748,27 +840,41 @@ export default function ClientDashboard() {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <input
                 type="text"
-                placeholder="Buyer Name"
+                placeholder="Buyer Company Name"
+                value={quoteBuyerCompany}
+                onChange={(e) => setQuoteBuyerCompany(e.target.value)}
+                className="p-2.5 border rounded-lg text-sm"
+              />
+              <input
+                type="text"
+                placeholder="Buyer Contact Person Name"
                 value={quoteBuyerName}
                 onChange={(e) => setQuoteBuyerName(e.target.value)}
                 className="p-2.5 border rounded-lg text-sm"
               />
               <input
-                type="email"
-                placeholder="Buyer Email"
-                value={quoteBuyerEmail}
-                onChange={(e) => setQuoteBuyerEmail(e.target.value)}
+                type="text"
+                placeholder="Buyer GSTIN (Optional)"
+                value={quoteBuyerGst}
+                onChange={(e) => setQuoteBuyerGst(e.target.value)}
+                className="p-2.5 border rounded-lg text-sm"
+              />
+              <input
+                type="text"
+                placeholder="Buyer Contact Number"
+                value={quoteBuyerPhone}
+                onChange={(e) => setQuoteBuyerPhone(e.target.value)}
                 className="p-2.5 border rounded-lg text-sm"
               />
               <input
                 type="email"
-                placeholder="Supplier Email"
-                value={quoteSupplierEmail}
-                onChange={(e) => setQuoteSupplierEmail(e.target.value)}
-                className="p-2.5 border rounded-lg text-sm"
+                placeholder="Buyer Email ID"
+                value={quoteBuyerEmail}
+                onChange={(e) => setQuoteBuyerEmail(e.target.value)}
+                className="p-2.5 border rounded-lg text-sm sm:col-span-2"
               />
             </div>
 
