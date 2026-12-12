@@ -10,10 +10,22 @@ export default function SuperAdminPage() {
   const [errorMsg, setErrorMsg] = useState('');
   const [loading, setLoading] = useState(true);
 
+  const [adminEmail, setAdminEmail] = useState('akdbusinesssaas@gmail.com');
+  const [loginMsg, setLoginMsg] = useState('');
+  const [sendingLink, setSendingLink] = useState(false);
+
   const backendUrl = process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:3000';
 
   useEffect(() => {
     fetchAdminData();
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_IN' && session?.access_token) {
+        fetchAdminData();
+      }
+    });
+
+    return () => subscription.unsubscribe();
   }, []);
 
   async function getAuthHeader() {
@@ -26,6 +38,9 @@ export default function SuperAdminPage() {
     setErrorMsg('');
     try {
       const headers = await getAuthHeader();
+      if (!headers.Authorization) {
+        throw new Error('Token missing');
+      }
       const res = await fetch(`${backendUrl}/api/admin/overview`, { headers });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Access denied');
@@ -35,6 +50,31 @@ export default function SuperAdminPage() {
     } finally {
       setLoading(false);
     }
+  }
+
+  async function handleAdminLogin(e) {
+    e.preventDefault();
+    setSendingLink(true);
+    setLoginMsg('');
+    const { error } = await supabase.auth.signInWithOtp({
+      email: adminEmail.trim(),
+      options: {
+        shouldCreateUser: false,
+        emailRedirectTo: `${window.location.origin}/admin`,
+      },
+    });
+    if (error) {
+      setLoginMsg(`Error: ${error.message}`);
+    } else {
+      setLoginMsg('Admin Login Link आपके ईमेल पर भेज दिया गया है! ईमेल में "Sign in" पर टैप करें।');
+    }
+    setSendingLink(false);
+  }
+
+  async function handleLogout() {
+    await supabase.auth.signOut();
+    setData(null);
+    setErrorMsg('Token missing');
   }
 
   async function updateClient(clientId, payload) {
@@ -48,11 +88,43 @@ export default function SuperAdminPage() {
   }
 
   if (loading) return <div className="p-10 text-center text-gray-500">Loading AKD Admin Panel...</div>;
+
   if (errorMsg) {
     return (
-      <div className="p-10 text-center space-y-2">
-        <p className="text-red-600 font-semibold">{errorMsg}</p>
-        <p className="text-xs text-gray-500">कृपया अपने Admin ईमेल से /login पर साइन-इन करें।</p>
+      <div className="min-h-screen flex items-center justify-center p-4 bg-gray-50">
+        <div className="w-full max-w-md bg-white p-6 rounded-2xl border shadow-sm space-y-4">
+          <div className="text-center space-y-1">
+            <h1 className="text-xl font-bold text-gray-900">AKD Super Admin Login</h1>
+            <p className="text-xs text-red-600 font-semibold">{errorMsg}</p>
+            <p className="text-xs text-gray-500">
+              यहीं से अपने Admin ईमेल पर सीधा /admin लॉगिन लिंक भेजें:
+            </p>
+          </div>
+
+          <form onSubmit={handleAdminLogin} className="space-y-3">
+            <input
+              type="email"
+              required
+              value={adminEmail}
+              onChange={(e) => setAdminEmail(e.target.value)}
+              placeholder="akdbusinesssaas@gmail.com"
+              className="w-full p-3 border rounded-xl text-sm"
+            />
+            <button
+              type="submit"
+              disabled={sendingLink}
+              className="w-full py-3 bg-gray-900 text-white rounded-xl text-sm font-semibold hover:bg-gray-800 disabled:opacity-50"
+            >
+              {sendingLink ? 'Sending Link...' : 'Admin Login Link भेजें'}
+            </button>
+          </form>
+
+          {loginMsg && (
+            <p className="text-xs text-center text-blue-700 font-medium bg-blue-50 p-3 rounded-lg">
+              {loginMsg}
+            </p>
+          )}
+        </div>
       </div>
     );
   }
@@ -70,12 +142,20 @@ export default function SuperAdminPage() {
           <h1 className="text-2xl font-bold text-gray-900">AKD Super Admin Console</h1>
           <p className="text-sm text-gray-500">सभी SaaS क्लाइंट्स, प्लान्स और ऑटो-रिप्लाई मॉनिटरिंग</p>
         </div>
-        <button
-          onClick={fetchAdminData}
-          className="px-4 py-2 bg-gray-900 text-white text-sm rounded-lg hover:bg-gray-800 self-start"
-        >
-          Refresh Data
-        </button>
+        <div className="flex items-center gap-2 self-start">
+          <button
+            onClick={fetchAdminData}
+            className="px-4 py-2 bg-gray-900 text-white text-sm rounded-lg hover:bg-gray-800"
+          >
+            Refresh Data
+          </button>
+          <button
+            onClick={handleLogout}
+            className="px-4 py-2 border text-gray-700 text-sm rounded-lg hover:bg-gray-100"
+          >
+            Logout
+          </button>
+        </div>
       </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
