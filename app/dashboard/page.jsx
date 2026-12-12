@@ -2,65 +2,46 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import UpgradeButton from '@/components/UpgradeButton';
 
-const PLAN_DETAILS = {
-  trial: {
-    name: '7 Days Free Trial',
-    price: '₹0 (7 Days)',
-    seats: '1 Seat',
-    features: [
-      '7 दिनों के लिए पूरा सिस्टम मुफ्त टेस्ट करें',
-      '1 User / Single Device Login',
-      'IndiaMART & TradeIndia Lead Sync',
-      'Gemini AI Smart Auto-Reply',
-      'Meta WhatsApp Cloud API Integration'
-    ]
-  },
-  basic: {
-    name: 'Basic Plan',
-    price: '₹799 / month',
-    seats: '1 Seat',
-    features: [
-      '1 User / Single Device Login',
-      'IndiaMART Push API Instant Auto-Reply',
-      'TradeIndia Inquiry Auto-Sync (हर 2 मिनट)',
-      'Gemini AI Smart Quotation Reply',
-      'Meta WhatsApp Cloud API Integration',
-      'Live Leads & Reply Status Dashboard'
-    ]
-  },
-  pro: {
-    name: 'Pro Plan',
-    price: '₹1,499 / month',
-    seats: '5 Seats',
-    features: [
-      '5 Team Seats (Multi-User Access)',
-      'Basic Plan की सभी सुविधाएँ शामिल',
-      '2-Way WhatsApp AI Follow-up Chat',
-      'Custom Product, MOQ व GST AI Context',
-      'Unlimited Leads Tracking & Logs',
-      'Priority Support'
-    ]
-  }
-};
+const UNIT_OPTIONS = [
+  'kg',
+  'gm',
+  'mtr',
+  'pcs',
+  'box',
+  'ton',
+  'ltr',
+  'ft',
+  'roll',
+  'set',
+  'pkt'
+];
 
 export default function ClientDashboard() {
-  const router = useRouter();
   const [user, setUser] = useState(null);
   const [client, setClient] = useState(null);
   const [activeTab, setActiveTab] = useState('leads');
-  const [showPlansModal, setShowPlansModal] = useState(false);
   const [leads, setLeads] = useState([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
+  const [showPlansModal, setShowPlansModal] = useState(false);
 
   const [companyName, setCompanyName] = useState('');
   const [aiContext, setAiContext] = useState('');
   const [imWebhookUrl, setImWebhookUrl] = useState('');
+
+  const [catalog, setCatalog] = useState([]);
+  const [newItem, setNewItem] = useState({
+    product_name: '',
+    specification: '',
+    price: '',
+    unit: 'kg'
+  });
+  const [savingCatalog, setSavingCatalog] = useState(false);
+  const [catalogMsg, setCatalogMsg] = useState('');
 
   const [tiCreds, setTiCreds] = useState({
     api_url: '',
@@ -105,10 +86,10 @@ export default function ClientDashboard() {
       .single();
 
     if (!clientRow) {
-      const initialName = authUser.user_metadata?.company_name || 'My B2B Company';
+      const defaultCompany = authUser.user_metadata?.company_name || 'My B2B Company';
       const { data: newClient } = await supabase
         .from('clients')
-        .insert({ owner_id: authUser.id, company_name: initialName })
+        .insert({ owner_id: authUser.id, company_name: defaultCompany })
         .select()
         .single();
       clientRow = newClient;
@@ -129,6 +110,7 @@ export default function ClientDashboard() {
       setClient(clientRow);
       setCompanyName(clientRow.company_name || '');
       setAiContext(clientRow.ai_business_context || '');
+      setCatalog(Array.isArray(clientRow.quotation_catalog) ? clientRow.quotation_catalog : []);
       await Promise.all([loadIntegrations(clientRow.id), loadLeads(clientRow.id)]);
     }
     setLoading(false);
@@ -177,7 +159,51 @@ export default function ClientDashboard() {
 
   async function handleLogout() {
     await supabase.auth.signOut();
-    router.push('/login');
+    window.location.href = '/login';
+  }
+
+  function handleAddCatalogItem() {
+    if (!newItem.product_name.trim() || !newItem.price) {
+      setCatalogMsg('कृपया Product Name और Price भरें।');
+      return;
+    }
+    if (catalog.length >= 50) {
+      setCatalogMsg('अधिकतम 50 प्रोडक्ट/स्पेसिफिकेशन ही जोड़ सकते हैं।');
+      return;
+    }
+    setCatalog([
+      ...catalog,
+      {
+        id: Date.now(),
+        product_name: newItem.product_name.trim(),
+        specification: newItem.specification.trim(),
+        price: Number(newItem.price),
+        unit: newItem.unit
+      }
+    ]);
+    setNewItem({ product_name: '', specification: '', price: '', unit: newItem.unit });
+    setCatalogMsg('');
+  }
+
+  function handleRemoveCatalogItem(idx) {
+    setCatalog(catalog.filter((_, i) => i !== idx));
+  }
+
+  async function handleSaveCatalog() {
+    if (!client) return;
+    setSavingCatalog(true);
+    setCatalogMsg('');
+    const { error } = await supabase
+      .from('clients')
+      .update({ quotation_catalog: catalog })
+      .eq('id', client.id);
+
+    if (error) {
+      setCatalogMsg(`Error: ${error.message}`);
+    } else {
+      setCatalogMsg('Quotation Catalog सफलतापूर्वक सेव हो गया!');
+    }
+    setSavingCatalog(false);
   }
 
   async function handleSaveSettings(e) {
@@ -233,74 +259,64 @@ export default function ClientDashboard() {
   if (!user) {
     return (
       <div className="p-8 text-center space-y-3">
-        <p className="text-gray-700">कृपया पहले लॉगिन या रजिस्टर करें।</p>
+        <p className="text-gray-700">कृपया पहले लॉगिन करें।</p>
         <Link href="/login" className="inline-block px-4 py-2 bg-blue-600 text-white rounded-lg text-sm">
-          Login / Register Page पर जाएं
+          Login Page पर जाएं
         </Link>
       </div>
     );
   }
 
-  const currentTier = client?.plan_tier || 'trial';
-  const daysUsed = client?.created_at
-    ? Math.floor((Date.now() - new Date(client.created_at).getTime()) / (1000 * 60 * 60 * 24))
-    : 0;
-  const trialDaysLeft = Math.max(0, 7 - daysUsed);
+  const trialDaysLeft = client?.created_at
+    ? Math.max(0, 7 - Math.floor((Date.now() - new Date(client.created_at).getTime()) / (1000 * 60 * 60 * 24)))
+    : 7;
+
+  const activePlanLabel =
+    client?.plan_tier === 'pro'
+      ? 'Active Plan: PRO (5 Seats)'
+      : client?.plan_tier === 'basic'
+      ? 'Active Plan: BASIC (1 Seat)'
+      : `7 Days Free Trial (${trialDaysLeft} Days Left)`;
 
   return (
     <div className="max-w-5xl mx-auto p-4 sm:p-6 space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b pb-4">
-        <div>
-          <div className="flex items-center justify-between gap-3">
+        <div className="space-y-1">
+          <div className="flex items-center justify-between gap-2">
             <h1 className="text-2xl font-bold text-gray-900">
-              {companyName || 'My B2B Company'}
+              {companyName || 'My Company'}
             </h1>
             <button
-              type="button"
               onClick={handleLogout}
-              className="text-xs px-2.5 py-1 border rounded-lg text-gray-600 hover:bg-gray-100"
+              className="px-3 py-1.5 border rounded-lg text-xs font-medium text-gray-600 hover:bg-gray-100"
             >
               Logout
             </button>
           </div>
-          <div className="flex flex-wrap items-center gap-2 mt-1">
-            <span
-              className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${
-                currentTier === 'pro'
-                  ? 'bg-purple-100 text-purple-800'
-                  : currentTier === 'basic'
-                  ? 'bg-emerald-100 text-emerald-800'
-                  : 'bg-amber-100 text-amber-800'
-              }`}
-            >
-              {currentTier === 'pro'
-                ? 'Active Plan: PRO (5 Seats)'
-                : currentTier === 'basic'
-                ? 'Active Plan: BASIC (1 Seat)'
-                : `7 Days Free Trial (${trialDaysLeft} Days Left)`}
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="px-2.5 py-0.5 bg-amber-100 text-amber-800 rounded-full text-xs font-semibold">
+              {activePlanLabel}
             </span>
             <button
-              type="button"
               onClick={() => setShowPlansModal(true)}
-              className="text-xs text-blue-600 font-medium underline"
+              className="text-xs text-blue-600 underline font-medium"
             >
-              {currentTier === 'trial' ? 'View Trial, Basic & Pro Services' : 'View Plan Services'}
+              View Trial, Basic &amp; Pro Services
             </button>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <button
-            type="button"
             onClick={() => setShowPlansModal(true)}
-            className="px-4 py-2 bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-lg text-xs sm:text-sm font-semibold hover:bg-indigo-100"
+            className="px-3 py-2 border border-blue-200 text-blue-700 rounded-lg text-sm font-medium hover:bg-blue-50"
           >
-            Plans & Services
+            Plans &amp; Services
           </button>
-          {currentTier === 'trial' && (
+          {client?.plan_tier === 'trial' && (
             <UpgradeButton client={client} userEmail={user.email} planTier="basic" onUpgraded={initDashboard} />
           )}
-          {currentTier !== 'pro' && (
+          {client?.plan_tier !== 'pro' && (
             <UpgradeButton client={client} userEmail={user.email} planTier="pro" onUpgraded={initDashboard} />
           )}
           <button
@@ -312,109 +328,23 @@ export default function ClientDashboard() {
             Leads ({leads.length})
           </button>
           <button
+            onClick={() => setActiveTab('quotation')}
+            className={`px-4 py-2 rounded-lg text-sm font-medium ${
+              activeTab === 'quotation' ? 'bg-blue-600 text-white' : 'bg-gray-100 text-gray-700'
+            }`}
+          >
+            Quotation ({catalog.length}/50)
+          </button>
+          <button
             onClick={() => setActiveTab('settings')}
             className={`px-4 py-2 rounded-lg text-sm font-medium ${
               activeTab === 'settings' ? 'bg-blue-600 text-white' : 'bg-gray-100 text-gray-700'
             }`}
           >
-            API & AI Settings
+            API &amp; AI Settings
           </button>
         </div>
       </div>
-
-      {showPlansModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-3xl w-full p-5 sm:p-6 space-y-4 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b pb-3">
-              <h2 className="text-lg font-bold text-gray-900">
-                {currentTier === 'trial'
-                  ? 'Free Trial, Basic & Pro — All Services'
-                  : `${PLAN_DETAILS[currentTier]?.name || 'Your Plan'} Services`}
-              </h2>
-              <button
-                type="button"
-                onClick={() => setShowPlansModal(false)}
-                className="px-3 py-1 bg-gray-100 rounded-lg text-sm font-medium text-gray-700"
-              >
-                Close ✕
-              </button>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              {currentTier === 'trial' && (
-                <div className="p-4 rounded-xl border-2 border-amber-400 bg-amber-50/30 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <h3 className="font-bold text-gray-900">{PLAN_DETAILS.trial.name}</h3>
-                      <p className="text-sm font-semibold text-amber-700">{PLAN_DETAILS.trial.price}</p>
-                    </div>
-                    <span className="px-2 py-0.5 bg-amber-100 text-amber-800 text-xs font-semibold rounded-full">
-                      Active
-                    </span>
-                  </div>
-                  <ul className="space-y-1.5 text-xs text-gray-700">
-                    {PLAN_DETAILS.trial.features.map((f, idx) => (
-                      <li key={idx}>✓ {f}</li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-
-              {(currentTier === 'trial' || currentTier === 'basic') && (
-                <div className={`p-4 rounded-xl border-2 space-y-3 ${currentTier === 'basic' ? 'border-emerald-500 bg-emerald-50/30 sm:col-span-2' : 'border-gray-200'}`}>
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <h3 className="font-bold text-gray-900">{PLAN_DETAILS.basic.name}</h3>
-                      <p className="text-sm font-semibold text-emerald-700">{PLAN_DETAILS.basic.price}</p>
-                    </div>
-                    {currentTier === 'basic' && (
-                      <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 text-xs font-semibold rounded-full">
-                        Active
-                      </span>
-                    )}
-                  </div>
-                  <ul className="space-y-1.5 text-xs text-gray-700">
-                    {PLAN_DETAILS.basic.features.map((f, idx) => (
-                      <li key={idx}>✓ {f}</li>
-                    ))}
-                  </ul>
-                  {currentTier === 'trial' && (
-                    <div className="pt-2">
-                      <UpgradeButton client={client} userEmail={user.email} planTier="basic" onUpgraded={initDashboard} />
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {(currentTier === 'trial' || currentTier === 'basic' || currentTier === 'pro') && (
-                <div className={`p-4 rounded-xl border-2 space-y-3 ${currentTier === 'pro' ? 'border-purple-500 bg-purple-50/30 sm:col-span-3' : 'border-blue-500 bg-blue-50/20'}`}>
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <h3 className="font-bold text-gray-900">{PLAN_DETAILS.pro.name}</h3>
-                      <p className="text-sm font-semibold text-blue-700">{PLAN_DETAILS.pro.price}</p>
-                    </div>
-                    {currentTier === 'pro' && (
-                      <span className="px-2 py-0.5 bg-purple-100 text-purple-800 text-xs font-semibold rounded-full">
-                        Active
-                      </span>
-                    )}
-                  </div>
-                  <ul className="space-y-1.5 text-xs text-gray-700">
-                    {PLAN_DETAILS.pro.features.map((f, idx) => (
-                      <li key={idx}>✓ {f}</li>
-                    ))}
-                  </ul>
-                  {currentTier !== 'pro' && (
-                    <div className="pt-2">
-                      <UpgradeButton client={client} userEmail={user.email} planTier="pro" onUpgraded={initDashboard} />
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
 
       {activeTab === 'leads' ? (
         <div className="space-y-4">
@@ -467,6 +397,117 @@ export default function ClientDashboard() {
                       </td>
                       <td className="p-3 text-xs text-gray-500">
                         {new Date(lead.created_at).toLocaleString('en-IN')}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : activeTab === 'quotation' ? (
+        <div className="space-y-4">
+          <div className="p-4 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900 space-y-1">
+            <div className="font-bold">Auto Quotation Rules:</div>
+            <div>• Price + <strong>18% GST</strong> अपने आप जुड़ेगा (अधिकतम 50 Products / Specifications)।</div>
+            <div>• हर Quotation पर यह शर्त दिखेगी: <strong>Loading / Forwarding / Transportation charges extra as actual.</strong></div>
+          </div>
+
+          <div className="p-4 bg-white border rounded-xl space-y-3">
+            <h3 className="font-semibold text-sm">नया Product / Specification जोड़ें ({catalog.length}/50)</h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <input
+                type="text"
+                placeholder="Product Name (जैसे: Corrugated Box)"
+                value={newItem.product_name}
+                onChange={(e) => setNewItem({ ...newItem, product_name: e.target.value })}
+                className="p-2.5 border rounded-lg text-sm"
+              />
+              <input
+                type="text"
+                placeholder="Specification (जैसे: 5-Ply, 180 GSM, 12x10x8)"
+                value={newItem.specification}
+                onChange={(e) => setNewItem({ ...newItem, specification: e.target.value })}
+                className="p-2.5 border rounded-lg text-sm"
+              />
+              <input
+                type="number"
+                placeholder="Base Price (₹)"
+                value={newItem.price}
+                onChange={(e) => setNewItem({ ...newItem, price: e.target.value })}
+                className="p-2.5 border rounded-lg text-sm"
+              />
+              <select
+                value={newItem.unit}
+                onChange={(e) => setNewItem({ ...newItem, unit: e.target.value })}
+                className="p-2.5 border rounded-lg text-sm bg-white"
+              >
+                {UNIT_OPTIONS.map((u) => (
+                  <option key={u} value={u}>
+                    Unit: {u}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={handleAddCatalogItem}
+                className="px-4 py-2 bg-gray-900 text-white text-xs font-semibold rounded-lg"
+              >
+                + Add to List
+              </button>
+              <button
+                type="button"
+                disabled={savingCatalog}
+                onClick={handleSaveCatalog}
+                className="px-4 py-2 bg-blue-600 text-white text-xs font-semibold rounded-lg disabled:opacity-50"
+              >
+                {savingCatalog ? 'Saving...' : 'Save Quotation Catalog'}
+              </button>
+              {catalogMsg && <span className="text-xs font-medium text-green-700">{catalogMsg}</span>}
+            </div>
+          </div>
+
+          <div className="bg-white border rounded-xl overflow-x-auto">
+            <table className="w-full text-sm text-left">
+              <thead className="bg-gray-50 text-gray-600 border-b">
+                <tr>
+                  <th className="p-3">#</th>
+                  <th className="p-3">Product &amp; Specification</th>
+                  <th className="p-3">Rate + 18% GST</th>
+                  <th className="p-3">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y">
+                {catalog.length === 0 ? (
+                  <tr>
+                    <td colSpan={4} className="p-6 text-center text-gray-500 text-xs">
+                      अभी कोई प्रोडक्ट नहीं जोड़ा गया है। ऊपर से जोड़कर Save दबाएँ।
+                    </td>
+                  </tr>
+                ) : (
+                  catalog.map((item, idx) => (
+                    <tr key={item.id || idx}>
+                      <td className="p-3 text-xs text-gray-500">{idx + 1}</td>
+                      <td className="p-3">
+                        <div className="font-semibold text-gray-900">{item.product_name}</div>
+                        <div className="text-xs text-gray-500">{item.specification || '-'}</div>
+                      </td>
+                      <td className="p-3 text-xs">
+                        <div>₹{item.price} / {item.unit}</div>
+                        <div className="text-emerald-700 font-semibold">
+                          Total: ₹{(Number(item.price || 0) * 1.18).toFixed(2)} (incl. 18% GST)
+                        </div>
+                      </td>
+                      <td className="p-3">
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveCatalogItem(idx)}
+                          className="text-xs text-red-600 hover:underline"
+                        >
+                          Remove
+                        </button>
                       </td>
                     </tr>
                   ))
@@ -609,6 +650,57 @@ export default function ClientDashboard() {
             {statusMsg && <span className="text-sm text-green-700 font-medium">{statusMsg}</span>}
           </div>
         </form>
+      )}
+
+      {showPlansModal && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-2xl p-5 space-y-4">
+            <div className="flex items-center justify-between border-b pb-3">
+              <h2 className="text-lg font-bold text-gray-900">Plans &amp; Included Services</h2>
+              <button
+                onClick={() => setShowPlansModal(false)}
+                className="px-3 py-1 bg-gray-100 rounded-lg text-sm"
+              >
+                Close
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="p-4 border rounded-xl bg-amber-50/60 space-y-2">
+                <div className="font-bold text-amber-800">7 Days Free Trial</div>
+                <div className="text-2xl font-bold">₹0</div>
+                <ul className="text-xs text-gray-700 space-y-1">
+                  <li>• 1 User Seat</li>
+                  <li>• IndiaMART Lead Sync</li>
+                  <li>• Gemini AI Auto-Reply</li>
+                  <li>• Test WhatsApp Integration</li>
+                </ul>
+              </div>
+
+              <div className="p-4 border rounded-xl bg-blue-50/50 space-y-2">
+                <div className="font-bold text-blue-800">Basic Plan</div>
+                <div className="text-2xl font-bold">₹799<span className="text-xs font-normal">/mo</span></div>
+                <ul className="text-xs text-gray-700 space-y-1">
+                  <li>• 1 User Seat</li>
+                  <li>• IndiaMART + TradeIndia Sync</li>
+                  <li>• 24x7 WhatsApp Auto-Reply</li>
+                  <li>• Custom AI Product Info</li>
+                </ul>
+              </div>
+
+              <div className="p-4 border rounded-xl bg-emerald-50/50 space-y-2">
+                <div className="font-bold text-emerald-800">Pro Plan</div>
+                <div className="text-2xl font-bold">₹1,499<span className="text-xs font-normal">/mo</span></div>
+                <ul className="text-xs text-gray-700 space-y-1">
+                  <li>• Up to 5 Team Seats</li>
+                  <li>• IndiaMART + TradeIndia Sync</li>
+                  <li>• Auto Quotation (50 Specs)</li>
+                  <li>• Priority Support &amp; Updates</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );
