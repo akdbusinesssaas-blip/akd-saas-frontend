@@ -2,10 +2,23 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import UpgradeButton from '@/components/UpgradeButton';
 
 const PLAN_DETAILS = {
+  trial: {
+    name: '7 Days Free Trial',
+    price: '₹0 (7 Days)',
+    seats: '1 Seat',
+    features: [
+      '7 दिनों के लिए पूरा सिस्टम मुफ्त टेस्ट करें',
+      '1 User / Single Device Login',
+      'IndiaMART & TradeIndia Lead Sync',
+      'Gemini AI Smart Auto-Reply',
+      'Meta WhatsApp Cloud API Integration'
+    ]
+  },
   basic: {
     name: 'Basic Plan',
     price: '₹799 / month',
@@ -35,6 +48,7 @@ const PLAN_DETAILS = {
 };
 
 export default function ClientDashboard() {
+  const router = useRouter();
   const [user, setUser] = useState(null);
   const [client, setClient] = useState(null);
   const [activeTab, setActiveTab] = useState('leads');
@@ -161,6 +175,11 @@ export default function ClientDashboard() {
     setLeads(data || []);
   }
 
+  async function handleLogout() {
+    await supabase.auth.signOut();
+    router.push('/login');
+  }
+
   async function handleSaveSettings(e) {
     e.preventDefault();
     if (!client) return;
@@ -223,36 +242,49 @@ export default function ClientDashboard() {
   }
 
   const currentTier = client?.plan_tier || 'trial';
+  const daysUsed = client?.created_at
+    ? Math.floor((Date.now() - new Date(client.created_at).getTime()) / (1000 * 60 * 60 * 24))
+    : 0;
+  const trialDaysLeft = Math.max(0, 7 - daysUsed);
 
   return (
     <div className="max-w-5xl mx-auto p-4 sm:p-6 space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b pb-4">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">
-            {companyName || 'My B2B Company'}
-          </h1>
-          <div className="flex items-center gap-2 mt-1">
+          <div className="flex items-center justify-between gap-3">
+            <h1 className="text-2xl font-bold text-gray-900">
+              {companyName || 'My B2B Company'}
+            </h1>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="text-xs px-2.5 py-1 border rounded-lg text-gray-600 hover:bg-gray-100"
+            >
+              Logout
+            </button>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 mt-1">
             <span
               className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${
                 currentTier === 'pro'
                   ? 'bg-purple-100 text-purple-800'
                   : currentTier === 'basic'
                   ? 'bg-emerald-100 text-emerald-800'
-                  : 'bg-gray-100 text-gray-700'
+                  : 'bg-amber-100 text-amber-800'
               }`}
             >
               {currentTier === 'pro'
                 ? 'Active Plan: PRO (5 Seats)'
                 : currentTier === 'basic'
                 ? 'Active Plan: BASIC (1 Seat)'
-                : 'Active Plan: TRIAL (1 Seat)'}
+                : `7 Days Free Trial (${trialDaysLeft} Days Left)`}
             </span>
             <button
               type="button"
               onClick={() => setShowPlansModal(true)}
               className="text-xs text-blue-600 font-medium underline"
             >
-              {currentTier === 'trial' ? 'View Basic & Pro Services' : 'View Plan Services'}
+              {currentTier === 'trial' ? 'View Trial, Basic & Pro Services' : 'View Plan Services'}
             </button>
           </div>
         </div>
@@ -292,11 +324,11 @@ export default function ClientDashboard() {
 
       {showPlansModal && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-2xl w-full p-5 sm:p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+          <div className="bg-white rounded-2xl max-w-3xl w-full p-5 sm:p-6 space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b pb-3">
               <h2 className="text-lg font-bold text-gray-900">
                 {currentTier === 'trial'
-                  ? 'Basic & Pro Plans — All Services'
+                  ? 'Free Trial, Basic & Pro — All Services'
                   : `${PLAN_DETAILS[currentTier]?.name || 'Your Plan'} Services`}
               </h2>
               <button
@@ -308,9 +340,28 @@ export default function ClientDashboard() {
               </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              {currentTier === 'trial' && (
+                <div className="p-4 rounded-xl border-2 border-amber-400 bg-amber-50/30 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <h3 className="font-bold text-gray-900">{PLAN_DETAILS.trial.name}</h3>
+                      <p className="text-sm font-semibold text-amber-700">{PLAN_DETAILS.trial.price}</p>
+                    </div>
+                    <span className="px-2 py-0.5 bg-amber-100 text-amber-800 text-xs font-semibold rounded-full">
+                      Active
+                    </span>
+                  </div>
+                  <ul className="space-y-1.5 text-xs text-gray-700">
+                    {PLAN_DETAILS.trial.features.map((f, idx) => (
+                      <li key={idx}>✓ {f}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
               {(currentTier === 'trial' || currentTier === 'basic') && (
-                <div className={`p-4 rounded-xl border-2 space-y-3 ${currentTier === 'basic' ? 'border-emerald-500 bg-emerald-50/30' : 'border-gray-200'}`}>
+                <div className={`p-4 rounded-xl border-2 space-y-3 ${currentTier === 'basic' ? 'border-emerald-500 bg-emerald-50/30 sm:col-span-2' : 'border-gray-200'}`}>
                   <div className="flex items-center justify-between">
                     <div>
                       <h3 className="font-bold text-gray-900">{PLAN_DETAILS.basic.name}</h3>
@@ -336,7 +387,7 @@ export default function ClientDashboard() {
               )}
 
               {(currentTier === 'trial' || currentTier === 'basic' || currentTier === 'pro') && (
-                <div className={`p-4 rounded-xl border-2 space-y-3 ${currentTier === 'pro' ? 'border-purple-500 bg-purple-50/30 sm:col-span-2' : 'border-blue-500 bg-blue-50/20'}`}>
+                <div className={`p-4 rounded-xl border-2 space-y-3 ${currentTier === 'pro' ? 'border-purple-500 bg-purple-50/30 sm:col-span-3' : 'border-blue-500 bg-blue-50/20'}`}>
                   <div className="flex items-center justify-between">
                     <div>
                       <h3 className="font-bold text-gray-900">{PLAN_DETAILS.pro.name}</h3>
