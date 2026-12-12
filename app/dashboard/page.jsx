@@ -36,7 +36,7 @@ export default function ClientDashboard() {
   const [catalog, setCatalog] = useState([]);
   const [newItem, setNewItem] = useState({
     product_name: '',
-    specification: '',
+    specifications_text: '',
     price: '',
     unit: 'kg'
   });
@@ -162,13 +162,22 @@ export default function ClientDashboard() {
     window.location.href = '/login';
   }
 
+  const parsedSpecs = newItem.specifications_text
+    .split('\n')
+    .map((s) => s.trim())
+    .filter(Boolean);
+
   function handleAddCatalogItem() {
     if (!newItem.product_name.trim() || !newItem.price) {
-      setCatalogMsg('कृपया Product Name और Price भरें।');
+      setCatalogMsg('कृपया Product Name और Base Price भरें।');
       return;
     }
-    if (catalog.length >= 50) {
-      setCatalogMsg('अधिकतम 50 प्रोडक्ट/स्पेसिफिकेशन ही जोड़ सकते हैं।');
+    if (catalog.length >= 1000) {
+      setCatalogMsg('अधिकतम 1000 Products ही जोड़ सकते हैं।');
+      return;
+    }
+    if (parsedSpecs.length > 50) {
+      setCatalogMsg('एक Product में अधिकतम 50 Specifications ही डाल सकते हैं।');
       return;
     }
     setCatalog([
@@ -176,12 +185,13 @@ export default function ClientDashboard() {
       {
         id: Date.now(),
         product_name: newItem.product_name.trim(),
-        specification: newItem.specification.trim(),
+        specifications: parsedSpecs.slice(0, 50),
+        specification: parsedSpecs.slice(0, 50).join(', '),
         price: Number(newItem.price),
         unit: newItem.unit
       }
     ]);
-    setNewItem({ product_name: '', specification: '', price: '', unit: newItem.unit });
+    setNewItem({ product_name: '', specifications_text: '', price: '', unit: newItem.unit });
     setCatalogMsg('');
   }
 
@@ -333,7 +343,7 @@ export default function ClientDashboard() {
               activeTab === 'quotation' ? 'bg-blue-600 text-white' : 'bg-gray-100 text-gray-700'
             }`}
           >
-            Quotation ({catalog.length}/50)
+            Quotation ({catalog.length}/1000)
           </button>
           <button
             onClick={() => setActiveTab('settings')}
@@ -409,12 +419,13 @@ export default function ClientDashboard() {
         <div className="space-y-4">
           <div className="p-4 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900 space-y-1">
             <div className="font-bold">Auto Quotation Rules:</div>
-            <div>• Price + <strong>18% GST</strong> अपने आप जुड़ेगा (अधिकतम 50 Products / Specifications)।</div>
+            <div>• अधिकतम <strong>1,000 Products</strong> जोड़ सकते हैं और हर Product में <strong>50 तक Specifications</strong> डाल सकते हैं।</div>
+            <div>• Price + <strong>18% GST</strong> अपने आप जुड़ेगा।</div>
             <div>• हर Quotation पर यह शर्त दिखेगी: <strong>Loading / Forwarding / Transportation charges extra as actual.</strong></div>
           </div>
 
           <div className="p-4 bg-white border rounded-xl space-y-3">
-            <h3 className="font-semibold text-sm">नया Product / Specification जोड़ें ({catalog.length}/50)</h3>
+            <h3 className="font-semibold text-sm">नया Product जोड़ें ({catalog.length}/1000 Products)</h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <input
                 type="text"
@@ -423,39 +434,53 @@ export default function ClientDashboard() {
                 onChange={(e) => setNewItem({ ...newItem, product_name: e.target.value })}
                 className="p-2.5 border rounded-lg text-sm"
               />
-              <input
-                type="text"
-                placeholder="Specification (जैसे: 5-Ply, 180 GSM, 12x10x8)"
-                value={newItem.specification}
-                onChange={(e) => setNewItem({ ...newItem, specification: e.target.value })}
-                className="p-2.5 border rounded-lg text-sm"
-              />
-              <input
-                type="number"
-                placeholder="Base Price (₹)"
-                value={newItem.price}
-                onChange={(e) => setNewItem({ ...newItem, price: e.target.value })}
-                className="p-2.5 border rounded-lg text-sm"
-              />
-              <select
-                value={newItem.unit}
-                onChange={(e) => setNewItem({ ...newItem, unit: e.target.value })}
-                className="p-2.5 border rounded-lg text-sm bg-white"
-              >
-                {UNIT_OPTIONS.map((u) => (
-                  <option key={u} value={u}>
-                    Unit: {u}
-                  </option>
-                ))}
-              </select>
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="number"
+                  placeholder="Base Price (₹)"
+                  value={newItem.price}
+                  onChange={(e) => setNewItem({ ...newItem, price: e.target.value })}
+                  className="p-2.5 border rounded-lg text-sm"
+                />
+                <select
+                  value={newItem.unit}
+                  onChange={(e) => setNewItem({ ...newItem, unit: e.target.value })}
+                  className="p-2.5 border rounded-lg text-sm bg-white"
+                >
+                  {UNIT_OPTIONS.map((u) => (
+                    <option key={u} value={u}>
+                      Unit: {u}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
+
+            <div>
+              <div className="flex justify-between items-center mb-1">
+                <label className="text-xs font-medium text-gray-600">
+                  Specifications (हर नई लाइन में 1 Specification लिखें)
+                </label>
+                <span className={`text-xs font-semibold ${parsedSpecs.length > 50 ? 'text-red-600' : 'text-gray-500'}`}>
+                  {parsedSpecs.length}/50 Specs
+                </span>
+              </div>
+              <textarea
+                rows={4}
+                placeholder={'उदाहरण:\nSize: 12x10x8 inch\nPly: 5-Ply\nGSM: 180 GSM Kraft\nColor: Natural Brown'}
+                value={newItem.specifications_text}
+                onChange={(e) => setNewItem({ ...newItem, specifications_text: e.target.value })}
+                className="w-full p-2.5 border rounded-lg text-sm"
+              />
+            </div>
+
             <div className="flex flex-wrap items-center gap-3">
               <button
                 type="button"
                 onClick={handleAddCatalogItem}
                 className="px-4 py-2 bg-gray-900 text-white text-xs font-semibold rounded-lg"
               >
-                + Add to List
+                + Add Product
               </button>
               <button
                 type="button"
@@ -474,7 +499,7 @@ export default function ClientDashboard() {
               <thead className="bg-gray-50 text-gray-600 border-b">
                 <tr>
                   <th className="p-3">#</th>
-                  <th className="p-3">Product &amp; Specification</th>
+                  <th className="p-3">Product &amp; Specifications</th>
                   <th className="p-3">Rate + 18% GST</th>
                   <th className="p-3">Action</th>
                 </tr>
@@ -487,30 +512,39 @@ export default function ClientDashboard() {
                     </td>
                   </tr>
                 ) : (
-                  catalog.map((item, idx) => (
-                    <tr key={item.id || idx}>
-                      <td className="p-3 text-xs text-gray-500">{idx + 1}</td>
-                      <td className="p-3">
-                        <div className="font-semibold text-gray-900">{item.product_name}</div>
-                        <div className="text-xs text-gray-500">{item.specification || '-'}</div>
-                      </td>
-                      <td className="p-3 text-xs">
-                        <div>₹{item.price} / {item.unit}</div>
-                        <div className="text-emerald-700 font-semibold">
-                          Total: ₹{(Number(item.price || 0) * 1.18).toFixed(2)} (incl. 18% GST)
-                        </div>
-                      </td>
-                      <td className="p-3">
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveCatalogItem(idx)}
-                          className="text-xs text-red-600 hover:underline"
-                        >
-                          Remove
-                        </button>
-                      </td>
-                    </tr>
-                  ))
+                  catalog.map((item, idx) => {
+                    const specsList = Array.isArray(item.specifications)
+                      ? item.specifications
+                      : item.specification
+                      ? [item.specification]
+                      : [];
+                    return (
+                      <tr key={item.id || idx}>
+                        <td className="p-3 text-xs text-gray-500">{idx + 1}</td>
+                        <td className="p-3">
+                          <div className="font-semibold text-gray-900">{item.product_name}</div>
+                          <div className="text-xs text-gray-500">
+                            {specsList.length > 0 ? `${specsList.length} Specs: ${specsList.slice(0, 3).join(' • ')}${specsList.length > 3 ? '...' : ''}` : '-'}
+                          </div>
+                        </td>
+                        <td className="p-3 text-xs">
+                          <div>₹{item.price} / {item.unit}</div>
+                          <div className="text-emerald-700 font-semibold">
+                            Total: ₹{(Number(item.price || 0) * 1.18).toFixed(2)} (incl. 18% GST)
+                          </div>
+                        </td>
+                        <td className="p-3">
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveCatalogItem(idx)}
+                            className="text-xs text-red-600 hover:underline"
+                          >
+                            Remove
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>
@@ -694,7 +728,7 @@ export default function ClientDashboard() {
                 <ul className="text-xs text-gray-700 space-y-1">
                   <li>• Up to 5 Team Seats</li>
                   <li>• IndiaMART + TradeIndia Sync</li>
-                  <li>• Auto Quotation (50 Specs)</li>
+                  <li>• Auto Quotation (1000 Products)</li>
                   <li>• Priority Support &amp; Updates</li>
                 </ul>
               </div>
