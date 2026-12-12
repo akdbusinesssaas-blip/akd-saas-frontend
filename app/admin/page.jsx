@@ -11,8 +11,9 @@ export default function SuperAdminPage() {
   const [loading, setLoading] = useState(true);
 
   const [adminEmail, setAdminEmail] = useState('akdbusinesssaas@gmail.com');
+  const [password, setPassword] = useState('');
   const [loginMsg, setLoginMsg] = useState('');
-  const [sendingLink, setSendingLink] = useState(false);
+  const [signingIn, setSigningIn] = useState(false);
 
   const backendUrl = process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:3000';
 
@@ -52,9 +53,25 @@ export default function SuperAdminPage() {
     }
   }
 
-  async function handleAdminLogin(e) {
+  async function handlePasswordLogin(e) {
     e.preventDefault();
-    setSendingLink(true);
+    setSigningIn(true);
+    setLoginMsg('');
+    const { error } = await supabase.auth.signInWithPassword({
+      email: adminEmail.trim(),
+      password,
+    });
+    if (error) {
+      setLoginMsg(`Error: ${error.message}`);
+    } else {
+      setPassword('');
+      await fetchAdminData();
+    }
+    setSigningIn(false);
+  }
+
+  async function handleMagicLink() {
+    setSigningIn(true);
     setLoginMsg('');
     const { error } = await supabase.auth.signInWithOtp({
       email: adminEmail.trim(),
@@ -66,9 +83,9 @@ export default function SuperAdminPage() {
     if (error) {
       setLoginMsg(`Error: ${error.message}`);
     } else {
-      setLoginMsg('Admin Login Link आपके ईमेल पर भेज दिया गया है! ईमेल में "Sign in" पर टैप करें।');
+      setLoginMsg('Admin Login Link आपके ईमेल पर भेज दिया गया है!');
     }
-    setSendingLink(false);
+    setSigningIn(false);
   }
 
   async function handleLogout() {
@@ -97,11 +114,11 @@ export default function SuperAdminPage() {
             <h1 className="text-xl font-bold text-gray-900">AKD Super Admin Login</h1>
             <p className="text-xs text-red-600 font-semibold">{errorMsg}</p>
             <p className="text-xs text-gray-500">
-              यहीं से अपने Admin ईमेल पर सीधा /admin लॉगिन लिंक भेजें:
+              अपने Admin ईमेल और पासवर्ड से तुरंत लॉगिन करें:
             </p>
           </div>
 
-          <form onSubmit={handleAdminLogin} className="space-y-3">
+          <form onSubmit={handlePasswordLogin} className="space-y-3">
             <input
               type="email"
               required
@@ -110,14 +127,31 @@ export default function SuperAdminPage() {
               placeholder="akdbusinesssaas@gmail.com"
               className="w-full p-3 border rounded-xl text-sm"
             />
+            <input
+              type="password"
+              required
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="Admin Password डालें"
+              className="w-full p-3 border rounded-xl text-sm"
+            />
             <button
               type="submit"
-              disabled={sendingLink}
+              disabled={signingIn}
               className="w-full py-3 bg-gray-900 text-white rounded-xl text-sm font-semibold hover:bg-gray-800 disabled:opacity-50"
             >
-              {sendingLink ? 'Sending Link...' : 'Admin Login Link भेजें'}
+              {signingIn ? 'Logging in...' : 'Password से Login करें'}
             </button>
           </form>
+
+          <button
+            type="button"
+            disabled={signingIn}
+            onClick={handleMagicLink}
+            className="w-full py-2 text-xs text-blue-600 font-medium hover:underline disabled:opacity-50"
+          >
+            या Email Login Link भेजें
+          </button>
 
           {loginMsg && (
             <p className="text-xs text-center text-blue-700 font-medium bg-blue-50 p-3 rounded-lg">
