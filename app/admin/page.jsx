@@ -15,6 +15,12 @@ export default function SuperAdminPage() {
   const [loginMsg, setLoginMsg] = useState('');
   const [signingIn, setSigningIn] = useState(false);
 
+  const [selectedClient, setSelectedClient] = useState(null);
+  const [editForm, setEditForm] = useState(null);
+  const [showToken, setShowToken] = useState(false);
+  const [savingClient, setSavingClient] = useState(false);
+  const [syncMsg, setSyncMsg] = useState('');
+
   const backendUrl = process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:3000';
 
   useEffect(() => {
@@ -96,12 +102,139 @@ export default function SuperAdminPage() {
 
   async function updateClient(clientId, payload) {
     const headers = await getAuthHeader();
-    await fetch(`${backendUrl}/api/admin/clients/${clientId}`, {
+    const res = await fetch(`${backendUrl}/api/admin/clients/${clientId}`, {
       method: 'PATCH',
       headers: { ...headers, 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)
     });
-    fetchAdminData();
+    if (!res.ok) {
+      const j = await res.json();
+      throw new Error(j.error || 'Update failed');
+    }
+    await fetchAdminData();
+  }
+
+  function openClientModal(client) {
+    setSelectedClient(client);
+    setShowToken(false);
+    setEditForm({
+      company_name: client.company_name || '',
+      owner_name: client.owner_name || '',
+      phone: client.phone || '',
+      website: client.website || '',
+      ai_business_context: client.ai_business_context || '',
+      plan_tier: client.plan_tier || 'trial',
+      is_active: Boolean(client.is_active),
+      wa_enabled: Boolean(client.whatsapp?.is_enabled),
+      wa_phone_id: client.whatsapp?.phone_number_id || '',
+      wa_token: client.whatsapp?.access_token || '',
+      wa_template: client.whatsapp?.template_name || 'enquiry_welcome_utility',
+    });
+  }
+
+  async function handleSaveClientEdit(e) {
+    e.preventDefault();
+    if (!selectedClient || !editForm) return;
+    setSavingClient(true);
+    try {
+      await updateClient(selectedClient.id, {
+        company_name: editForm.company_name,
+        owner_name: editForm.owner_name,
+        phone: editForm.phone,
+        website: editForm.website,
+        ai_business_context: editForm.ai_business_context,
+        plan_tier: editForm.plan_tier,
+        is_active: editForm.is_active,
+        whatsapp: {
+          is_enabled: editForm.wa_enabled,
+          phone_number_id: editForm.wa_phone_id,
+          access_token: editForm.wa_token,
+          template_name: editForm.wa_template,
+        },
+      });
+      setSelectedClient(null);
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setSavingClient(false);
+    }
+  }
+
+  function downloadCsv(filename, rows) {
+    const csvContent = rows
+      .map((row) =>
+        row
+          .map((cell) => `"${String(cell ?? '').replace(/"/g, '""')}"`)
+          .join(',')
+      )
+      .join('\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function exportCompaniesCsv() {
+    const header = [
+      'Company Name',
+      'Owner Name',
+      'Email',
+      'Mobile / Phone',
+      'Website',
+      'Plan',
+      'Seats',
+      'Status',
+      'Connected APIs',
+      'Total Leads',
+      'Replies Sent',
+      'Joined Date'
+    ];
+    const rows = (data?.clients || []).map((c) => [
+      c.company_name,
+      c.owner_name,
+      c.email,
+      c.phone,
+      c.website,
+      (c.plan_tier || 'trial').toUpperCase(),
+      c.max_seats || 1,
+      c.is_active ? 'Active' : 'Paused',
+      (c.providers || []).join(' | '),
+      c.total_leads,
+      c.sent_replies,
+      new Date(c.created_at).toLocaleDateString('en-IN')
+    ]);
+    downloadCsv('akd-registered-companies.csv', [header, ...rows]);
+  }
+
+  function export12MonthsCsv() {
+    const header = ['Month', 'Total Enquiries', 'WhatsApp Replied', 'Failed'];
+    const rows = (data?.monthly_stats_12m || []).map((m) => [
+      m.label,
+      m.total_enquiries,
+      m.replied_count,
+      m.failed_count
+    ]);
+    downloadCsv('akd-12-month-enquiry-replied.csv', [header, ...rows]);
+  }
+
+  async function handleSyncDrive() {
+    setSyncMsg('Syncing to Google Drive...');
+    try {
+      const headers = await getAuthHeader();
+      const res = await fetch(`${backendUrl}/api/admin/sync-drive`, {
+        method: 'POST',
+        headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify({})
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Sync failed');
+      setSyncMsg(`Google Drive में ${json.synced} कंपनियाँ सेव हो गईं!`);
+    } catch (err) {
+      setSyncMsg(`Error: ${err.message}`);
+    }
   }
 
   if (loading) return <div className="p-10 text-center text-gray-500">Loading AKD Admin Panel...</div>;
@@ -163,6 +296,8 @@ export default function SuperAdminPage() {
     );
   }
 
+  const last3Months = (data?.monthly_stats_12m || []).slice(-3);
+
   const filteredClients = (data?.clients || []).filter((c) => {
     const matchesSearch = c.company_name.toLowerCase().includes(search.toLowerCase());
     const matchesPlan = planFilter === 'all' || c.plan_tier === planFilter;
@@ -176,7 +311,7 @@ export default function SuperAdminPage() {
           <h1 className="text-2xl font-bold text-gray-900">AKD Super Admin Console</h1>
           <p className="text-sm text-gray-500">सभी SaaS क्लाइंट्स, प्लान्स और ऑटो-रिप्लाई मॉनिटरिंग</p>
         </div>
-        <div className="flex items-center gap-2 self-start">
+        <div className="flex flex-wrap items-center gap-2 self-start">
           <button
             onClick={fetchAdminData}
             className="px-4 py-2 bg-gray-900 text-white text-sm rounded-lg hover:bg-gray-800"
@@ -217,6 +352,46 @@ export default function SuperAdminPage() {
         </div>
       </div>
 
+      <div className="bg-white border rounded-xl p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-bold text-gray-800">पिछले 3 महीनों की Enquiry व Replied रिपोर्ट</h2>
+          <div className="flex flex-wrap gap-2">
+            <button
+              onClick={exportCompaniesCsv}
+              className="px-3 py-1.5 bg-blue-600 text-white text-xs font-semibold rounded-lg hover:bg-blue-700"
+            >
+              Export Companies CSV
+            </button>
+            <button
+              onClick={export12MonthsCsv}
+              className="px-3 py-1.5 bg-emerald-600 text-white text-xs font-semibold rounded-lg hover:bg-emerald-700"
+            >
+              Export 12-Month Enquiry CSV
+            </button>
+            <button
+              onClick={handleSyncDrive}
+              className="px-3 py-1.5 bg-amber-600 text-white text-xs font-semibold rounded-lg hover:bg-amber-700"
+            >
+              Sync to Google Drive
+            </button>
+          </div>
+        </div>
+
+        {syncMsg && <p className="text-xs font-medium text-blue-700">{syncMsg}</p>}
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          {last3Months.map((m) => (
+            <div key={m.key} className="p-3 bg-gray-50 border rounded-lg">
+              <div className="text-xs font-semibold text-gray-500">{m.label}</div>
+              <div className="mt-1 flex items-baseline justify-between">
+                <span className="text-lg font-bold text-gray-900">{m.total_enquiries} Enquiries</span>
+                <span className="text-sm font-semibold text-emerald-600">{m.replied_count} Replied</span>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
       <div className="flex flex-col sm:flex-row gap-3">
         <input
           type="text"
@@ -241,7 +416,7 @@ export default function SuperAdminPage() {
         <table className="w-full text-sm text-left">
           <thead className="bg-gray-50 text-gray-600 border-b">
             <tr>
-              <th className="p-3">Company</th>
+              <th className="p-3">Company (Click to Edit)</th>
               <th className="p-3">Connected APIs</th>
               <th className="p-3">Leads / Sent</th>
               <th className="p-3">Plan (Seats)</th>
@@ -252,10 +427,18 @@ export default function SuperAdminPage() {
             {filteredClients.map((c) => (
               <tr key={c.id} className="hover:bg-gray-50">
                 <td className="p-3">
-                  <div className="font-semibold text-gray-900">{c.company_name}</div>
-                  <div className="text-xs text-gray-400">
-                    Joined {new Date(c.created_at).toLocaleDateString('en-IN')}
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => openClientModal(c)}
+                    className="text-left group"
+                  >
+                    <div className="font-semibold text-blue-600 group-hover:underline">
+                      {c.company_name}
+                    </div>
+                    <div className="text-xs text-gray-400">
+                      {c.email || 'No email'} • Joined {new Date(c.created_at).toLocaleDateString('en-IN')}
+                    </div>
+                  </button>
                 </td>
                 <td className="p-3">
                   <div className="flex gap-1 flex-wrap">
@@ -301,6 +484,178 @@ export default function SuperAdminPage() {
           </tbody>
         </table>
       </div>
+
+      {selectedClient && editForm && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl p-5 space-y-4">
+            <div className="flex items-center justify-between border-b pb-3">
+              <div>
+                <h2 className="text-lg font-bold text-gray-900">{selectedClient.company_name}</h2>
+                <p className="text-xs text-gray-500">{selectedClient.email}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedClient(null)}
+                className="px-3 py-1 text-sm bg-gray-100 rounded-lg"
+              >
+                Close
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveClientEdit} className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-gray-600 mb-1">Company Name</label>
+                  <input
+                    type="text"
+                    required
+                    value={editForm.company_name}
+                    onChange={(e) => setEditForm({ ...editForm, company_name: e.target.value })}
+                    className="w-full p-2.5 border rounded-lg text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-gray-600 mb-1">Owner Name</label>
+                  <input
+                    type="text"
+                    value={editForm.owner_name}
+                    onChange={(e) => setEditForm({ ...editForm, owner_name: e.target.value })}
+                    className="w-full p-2.5 border rounded-lg text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-gray-600 mb-1">Mobile / Phone</label>
+                  <input
+                    type="text"
+                    value={editForm.phone}
+                    onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })}
+                    className="w-full p-2.5 border rounded-lg text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-gray-600 mb-1">Website</label>
+                  <input
+                    type="text"
+                    value={editForm.website}
+                    onChange={(e) => setEditForm({ ...editForm, website: e.target.value })}
+                    className="w-full p-2.5 border rounded-lg text-sm"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-gray-600 mb-1">AI Product Info</label>
+                <textarea
+                  rows={3}
+                  value={editForm.ai_business_context}
+                  onChange={(e) => setEditForm({ ...editForm, ai_business_context: e.target.value })}
+                  className="w-full p-2.5 border rounded-lg text-sm"
+                />
+              </div>
+
+              <div className="p-3 bg-blue-50/60 border rounded-xl space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-gray-800">WhatsApp Permanent Token &amp; API</span>
+                  <label className="flex items-center gap-1.5 text-xs font-medium">
+                    <input
+                      type="checkbox"
+                      checked={editForm.wa_enabled}
+                      onChange={(e) => setEditForm({ ...editForm, wa_enabled: e.target.checked })}
+                    />
+                    Auto-Reply Enabled
+                  </label>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    placeholder="Phone Number ID"
+                    value={editForm.wa_phone_id}
+                    onChange={(e) => setEditForm({ ...editForm, wa_phone_id: e.target.value })}
+                    className="p-2 border rounded-lg text-xs bg-white"
+                  />
+                  <input
+                    type="text"
+                    placeholder="Template Name"
+                    value={editForm.wa_template}
+                    onChange={(e) => setEditForm({ ...editForm, wa_template: e.target.value })}
+                    className="p-2 border rounded-lg text-xs bg-white"
+                  />
+                </div>
+
+                <div className="flex gap-2">
+                  <input
+                    type={showToken ? 'text' : 'password'}
+                    placeholder="Permanent Access Token"
+                    value={editForm.wa_token}
+                    onChange={(e) => setEditForm({ ...editForm, wa_token: e.target.value })}
+                    className="flex-1 p-2 border rounded-lg text-xs bg-white"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowToken(!showToken)}
+                    className="px-3 py-1.5 border bg-white rounded-lg text-xs"
+                  >
+                    {showToken ? 'Hide' : 'Show'}
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between pt-2">
+                <div className="flex items-center gap-3">
+                  <select
+                    value={editForm.plan_tier}
+                    onChange={(e) => setEditForm({ ...editForm, plan_tier: e.target.value })}
+                    className="p-2 border rounded-lg text-xs font-medium"
+                  >
+                    <option value="trial">Trial (1)</option>
+                    <option value="basic">Basic (1)</option>
+                    <option value="pro">Pro (5)</option>
+                  </select>
+                  <label className="flex items-center gap-1.5 text-xs font-medium">
+                    <input
+                      type="checkbox"
+                      checked={editForm.is_active}
+                      onChange={(e) => setEditForm({ ...editForm, is_active: e.target.checked })}
+                    />
+                    Active
+                  </label>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={savingClient}
+                  className="px-5 py-2 bg-blue-600 text-white text-sm font-semibold rounded-xl hover:bg-blue-700 disabled:opacity-50"
+                >
+                  {savingClient ? 'Saving...' : 'Save Changes'}
+                </button>
+              </div>
+            </form>
+
+            <div className="border-t pt-3 space-y-2">
+              <h3 className="text-xs font-bold text-gray-700">
+                हाल की Enquiries ({selectedClient.recent_leads?.length || 0})
+              </h3>
+              <div className="max-h-40 overflow-y-auto space-y-1.5">
+                {(selectedClient.recent_leads || []).length === 0 ? (
+                  <p className="text-xs text-gray-400">कोई Enquiry नहीं मिली।</p>
+                ) : (
+                  selectedClient.recent_leads.map((l) => (
+                    <div key={l.id} className="p-2 bg-gray-50 rounded-lg text-xs flex justify-between gap-2">
+                      <div>
+                        <span className="font-semibold">{l.buyer_name || 'Buyer'}</span> ({l.buyer_phone}) — {l.product_name}
+                      </div>
+                      <span className={l.reply_status === 'sent' ? 'text-emerald-600 font-semibold' : 'text-red-600 font-semibold'}>
+                        {l.reply_status}
+                      </span>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
