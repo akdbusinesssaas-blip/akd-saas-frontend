@@ -38,10 +38,18 @@ export default function ClientDashboard() {
     product_name: '',
     specifications_text: '',
     price: '',
+    gst_rate: '',
     unit: 'kg'
   });
   const [savingCatalog, setSavingCatalog] = useState(false);
   const [catalogMsg, setCatalogMsg] = useState('');
+
+  const [selectedMap, setSelectedMap] = useState({});
+  const [quoteBuyerName, setQuoteBuyerName] = useState('');
+  const [quoteBuyerEmail, setQuoteBuyerEmail] = useState('');
+  const [quoteSupplierEmail, setQuoteSupplierEmail] = useState('');
+  const [quoteBusy, setQuoteBusy] = useState(false);
+  const [quoteActionMsg, setQuoteActionMsg] = useState('');
 
   const [tiCreds, setTiCreds] = useState({
     api_url: '',
@@ -58,6 +66,9 @@ export default function ClientDashboard() {
     is_enabled: false
   });
 
+  const backendUrl =
+    process.env.NEXT_PUBLIC_BACKEND_URL || 'https://akd-saas-backend.onrender.com';
+
   useEffect(() => {
     initDashboard();
   }, []);
@@ -70,6 +81,7 @@ export default function ClientDashboard() {
       return;
     }
     setUser(authUser);
+    setQuoteSupplierEmail(authUser.email || '');
 
     if (authUser.email) {
       await supabase
@@ -123,11 +135,10 @@ export default function ClientDashboard() {
       .eq('client_id', clientId);
 
     if (!rows) return;
-    const baseUrl = process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:3000';
 
     rows.forEach((row) => {
       if (row.provider === 'indiamart') {
-        setImWebhookUrl(`${baseUrl}/api/webhooks/indiamart/${row.webhook_token}`);
+        setImWebhookUrl(`${backendUrl}/api/webhooks/indiamart/${row.webhook_token}`);
       } else if (row.provider === 'tradeindia') {
         setTiCreds({
           api_url: row.credentials?.api_url || '',
@@ -167,8 +178,27 @@ export default function ClientDashboard() {
     .map((s) => s.trim())
     .filter(Boolean);
 
-  function handleAddCatalogItem() {
-    if (!newItem.product_name.trim() || !newItem.price) {
+  async function persistCatalog(updatedCatalog, successText) {
+    if (!client) return false;
+    setSavingCatalog(true);
+    setCatalogMsg('');
+    const { error } = await supabase
+      .from('clients')
+      .update({ quotation_catalog: updatedCatalog })
+      .eq('id', client.id);
+
+    setSavingCatalog(false);
+    if (error) {
+      setCatalogMsg(`Error: ${error.message}`);
+      return false;
+    }
+    setCatalog(updatedCatalog);
+    setCatalogMsg(successText);
+    return true;
+  }
+
+  async function handleAddCatalogItem() {
+    if (!newItem.product_name.trim() || newItem.price === '') {
       setCatalogMsg('कृपया Product Name और Base Price भरें।');
       return;
     }
@@ -180,40 +210,158 @@ export default function ClientDashboard() {
       setCatalogMsg('एक Product में अधिकतम 50 Specifications ही डाल सकते हैं।');
       return;
     }
-    setCatalog([
-      ...catalog,
-      {
-        id: Date.now(),
-        product_name: newItem.product_name.trim(),
-        specifications: parsedSpecs.slice(0, 50),
-        specification: parsedSpecs.slice(0, 50).join(', '),
-        price: Number(newItem.price),
+
+    const gstRate =
+      newItem.gst_rate === '' || newItem.gst_rate === null || newItem.gst_rate === undefined
+        ? 18
+        : Math.max(0, Math.min(100, Number(newItem.gst_rate)));
+
+    const itemToAdd = {
+      id: Date.now(),
+      product_name: newItem.product_name.trim(),
+      specifications: parsedSpecs.slice(0, 50),
+      specification: parsedSpecs.slice(0, 50).join(', '),
+      price: Number(newItem.price),
+      gst_rate: gstRate,
+      unit: newItem.unit
+    };
+
+    const updatedCatalog = [...catalog, itemToAdd];
+    const ok = await persistCatalog(updatedCatalog, 'Product जोड़कर सेव हो गया!');
+    if (ok) {
+      setNewItem({
+        product_name: '',
+        specifications_text: '',
+        price: '',
+        gst_rate: '',
         unit: newItem.unit
-      }
-    ]);
-    setNewItem({ product_name: '', specifications_text: '', price: '', unit: newItem.unit });
-    setCatalogMsg('');
-  }
-
-  function handleRemoveCatalogItem(idx) {
-    setCatalog(catalog.filter((_, i) => i !== idx));
-  }
-
-  async function handleSaveCatalog() {
-    if (!client) return;
-    setSavingCatalog(true);
-    setCatalogMsg('');
-    const { error } = await supabase
-      .from('clients')
-      .update({ quotation_catalog: catalog })
-      .eq('id', client.id);
-
-    if (error) {
-      setCatalogMsg(`Error: ${error.message}`);
-    } else {
-      setCatalogMsg('Quotation Catalog सफलतापूर्वक सेव हो गया!');
+      });
     }
-    setSavingCatalog(false);
+  }
+
+  async function handleRemoveCatalogItem(idx, itemId) {
+    const updatedCatalog = catalog.filter((_, i) => i !== idx);
+    const ok = await persistCatalog(updatedCatalog, 'Product हटाकर सेव कर दिया गया।');
+    if (ok && itemId && selectedMap[itemId]) {
+      const nextMap = { ...selectedMap };
+      delete nextMap[itemId];
+      setSelectedMap(nextMap);
+    }
+  }
+
+  function toggleSelectItem(itemId) {
+    setSelectedMap((prev) => {
+      const current = prev[itemId] || { selected: false, qty: 1 };
+      return {
+        ...prev,
+        [itemId]: { ...current, selected: !current.selected }
+      };
+    });
+  }
+
+  function updateItemQty(itemId, rawQty) {
+    const qty = rawQty === '' ? '' : Math.max(1, Number(rawQty) || 1);
+    setSelectedMap((prev) => {
+      const current = prev[itemId] || { selected: true, qty: 1 };
+      return {
+        ...prev,
+        [itemId]: { ...current, selected: true, qty }
+      };
+    });
+  }
+
+  function toggleSelectAll() {
+    const allSelected = catalog.length > 0 && catalog.every((item) => selectedMap[item.id]?.selected);
+    if (allSelected) {
+      setSelectedMap({});
+    } else {
+      const next = {};
+      catalog.forEach((item) => {
+        next[item.id] = { selected: true, qty: selectedMap[item.id]?.qty || 1 };
+      });
+      setSelectedMap(next);
+    }
+  }
+
+  const selectedItems = catalog
+    .filter((item) => selectedMap[item.id]?.selected)
+    .map((item) => {
+      const qty = Math.max(1, Number(selectedMap[item.id]?.qty || 1));
+      const baseUnit = Number(item.price || 0);
+      const gstRate =
+        item.gst_rate !== undefined && item.gst_rate !== null && item.gst_rate !== ''
+          ? Number(item.gst_rate)
+          : 18;
+      const baseTotal = baseUnit * qty;
+      const gstAmount = (baseTotal * gstRate) / 100;
+      const lineTotal = baseTotal + gstAmount;
+      return {
+        ...item,
+        qty,
+        gst_rate: gstRate,
+        baseTotal,
+        gstAmount,
+        lineTotal
+      };
+    });
+
+  const summaryBase = selectedItems.reduce((sum, i) => sum + i.baseTotal, 0);
+  const summaryGst = selectedItems.reduce((sum, i) => sum + i.gstAmount, 0);
+  const summaryGrand = selectedItems.reduce((sum, i) => sum + i.lineTotal, 0);
+
+  async function handleGenerateQuotation(sendEmail) {
+    if (selectedItems.length === 0) {
+      setQuoteActionMsg('कृपया कम से कम 1 Product सेलेक्ट (Check) करें।');
+      return;
+    }
+    if (sendEmail && !quoteBuyerEmail.trim() && !quoteSupplierEmail.trim()) {
+      setQuoteActionMsg('कृपया Buyer या Supplier का Email लिखें।');
+      return;
+    }
+
+    setQuoteBusy(true);
+    setQuoteActionMsg('');
+
+    try {
+      const res = await fetch(`${backendUrl}/api/quotation/generate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          clientId: client.id,
+          buyerName: quoteBuyerName.trim() || 'Valued Buyer',
+          buyerEmail: quoteBuyerEmail.trim(),
+          supplierEmail: quoteSupplierEmail.trim(),
+          sendEmail,
+          items: selectedItems
+        })
+      });
+
+      const contentType = res.headers.get('content-type') || '';
+      if (!res.ok) {
+        const errData = contentType.includes('application/json') ? await res.json() : {};
+        throw new Error(errData.error || 'Quotation generate नहीं हो पाया');
+      }
+
+      if (contentType.includes('application/pdf')) {
+        const blob = await res.blob();
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `Quotation-${(companyName || 'AKD').replace(/\s+/g, '_')}.pdf`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        window.URL.revokeObjectURL(url);
+        setQuoteActionMsg('PDF Quotation डाउनलोड हो गया!');
+      } else {
+        const data = await res.json();
+        setQuoteActionMsg(data.message || 'Quotation Email सफलतापूर्वक भेज दिया गया!');
+      }
+    } catch (err) {
+      setQuoteActionMsg(`Error: ${err.message}`);
+    } finally {
+      setQuoteBusy(false);
+    }
   }
 
   async function handleSaveSettings(e) {
@@ -419,8 +567,9 @@ export default function ClientDashboard() {
         <div className="space-y-4">
           <div className="p-4 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900 space-y-1">
             <div className="font-bold">Auto Quotation Rules:</div>
-            <div>• अधिकतम <strong>1,000 Products</strong> जोड़ सकते हैं और हर Product में <strong>50 तक Specifications</strong> डाल सकते हैं।</div>
-            <div>• Price + <strong>18% GST</strong> अपने आप जुड़ेगा।</div>
+            <div>• अधिकतम <strong>1,000 Products</strong> और हर Product में <strong>50 तक Specifications</strong> डाल सकते हैं।</div>
+            <div>• हर Product का <strong>GST %</strong> अलग से डाल सकते हैं (खाली छोड़ने पर <strong>18% GST</strong> लगेगा)।</div>
+            <div>• नीचे Products सेलेक्ट करके <strong>Quantity</strong> डालें और एक साथ <strong>PDF डाउनलोड</strong> या <strong>Buyer + Supplier को Email</strong> करें।</div>
             <div>• हर Quotation पर यह शर्त दिखेगी: <strong>Loading / Forwarding / Transportation charges extra as actual.</strong></div>
           </div>
 
@@ -434,12 +583,22 @@ export default function ClientDashboard() {
                 onChange={(e) => setNewItem({ ...newItem, product_name: e.target.value })}
                 className="p-2.5 border rounded-lg text-sm"
               />
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-3 gap-2">
                 <input
                   type="number"
                   placeholder="Base Price (₹)"
                   value={newItem.price}
                   onChange={(e) => setNewItem({ ...newItem, price: e.target.value })}
+                  className="p-2.5 border rounded-lg text-sm"
+                />
+                <input
+                  type="number"
+                  min="0"
+                  max="100"
+                  step="0.01"
+                  placeholder="GST % (18)"
+                  value={newItem.gst_rate}
+                  onChange={(e) => setNewItem({ ...newItem, gst_rate: e.target.value })}
                   className="p-2.5 border rounded-lg text-sm"
                 />
                 <select
@@ -449,7 +608,7 @@ export default function ClientDashboard() {
                 >
                   {UNIT_OPTIONS.map((u) => (
                     <option key={u} value={u}>
-                      Unit: {u}
+                      {u}
                     </option>
                   ))}
                 </select>
@@ -466,7 +625,7 @@ export default function ClientDashboard() {
                 </span>
               </div>
               <textarea
-                rows={4}
+                rows={3}
                 placeholder={'उदाहरण:\nSize: 12x10x8 inch\nPly: 5-Ply\nGSM: 180 GSM Kraft\nColor: Natural Brown'}
                 value={newItem.specifications_text}
                 onChange={(e) => setNewItem({ ...newItem, specifications_text: e.target.value })}
@@ -477,18 +636,11 @@ export default function ClientDashboard() {
             <div className="flex flex-wrap items-center gap-3">
               <button
                 type="button"
-                onClick={handleAddCatalogItem}
-                className="px-4 py-2 bg-gray-900 text-white text-xs font-semibold rounded-lg"
-              >
-                + Add Product
-              </button>
-              <button
-                type="button"
                 disabled={savingCatalog}
-                onClick={handleSaveCatalog}
+                onClick={handleAddCatalogItem}
                 className="px-4 py-2 bg-blue-600 text-white text-xs font-semibold rounded-lg disabled:opacity-50"
               >
-                {savingCatalog ? 'Saving...' : 'Save Quotation Catalog'}
+                {savingCatalog ? 'Saving...' : '+ Add & Save Product'}
               </button>
               {catalogMsg && <span className="text-xs font-medium text-green-700">{catalogMsg}</span>}
             </div>
@@ -498,46 +650,80 @@ export default function ClientDashboard() {
             <table className="w-full text-sm text-left">
               <thead className="bg-gray-50 text-gray-600 border-b">
                 <tr>
-                  <th className="p-3">#</th>
+                  <th className="p-3 w-10">
+                    <input
+                      type="checkbox"
+                      checked={catalog.length > 0 && catalog.every((item) => selectedMap[item.id]?.selected)}
+                      onChange={toggleSelectAll}
+                    />
+                  </th>
                   <th className="p-3">Product &amp; Specifications</th>
-                  <th className="p-3">Rate + 18% GST</th>
+                  <th className="p-3">Qty</th>
+                  <th className="p-3">Rate + GST</th>
                   <th className="p-3">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y">
                 {catalog.length === 0 ? (
                   <tr>
-                    <td colSpan={4} className="p-6 text-center text-gray-500 text-xs">
-                      अभी कोई प्रोडक्ट नहीं जोड़ा गया है। ऊपर से जोड़कर Save दबाएँ।
+                    <td colSpan={5} className="p-6 text-center text-gray-500 text-xs">
+                      अभी कोई प्रोडक्ट नहीं जोड़ा गया है। ऊपर से जोड़ें — यह अपने आप सेव हो जाएगा।
                     </td>
                   </tr>
                 ) : (
                   catalog.map((item, idx) => {
+                    const itemId = item.id || idx;
+                    const isChecked = !!selectedMap[itemId]?.selected;
+                    const qty = selectedMap[itemId]?.qty ?? 1;
+                    const gstRate =
+                      item.gst_rate !== undefined && item.gst_rate !== null && item.gst_rate !== ''
+                        ? Number(item.gst_rate)
+                        : 18;
+                    const unitRateWithGst = Number(item.price || 0) * (1 + gstRate / 100);
                     const specsList = Array.isArray(item.specifications)
                       ? item.specifications
                       : item.specification
                       ? [item.specification]
                       : [];
+
                     return (
-                      <tr key={item.id || idx}>
-                        <td className="p-3 text-xs text-gray-500">{idx + 1}</td>
+                      <tr key={itemId} className={isChecked ? 'bg-blue-50/40' : ''}>
+                        <td className="p-3">
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            onChange={() => toggleSelectItem(itemId)}
+                          />
+                        </td>
                         <td className="p-3">
                           <div className="font-semibold text-gray-900">{item.product_name}</div>
                           <div className="text-xs text-gray-500">
-                            {specsList.length > 0 ? `${specsList.length} Specs: ${specsList.slice(0, 3).join(' • ')}${specsList.length > 3 ? '...' : ''}` : '-'}
+                            {specsList.length > 0
+                              ? `${specsList.length} Specs: ${specsList.slice(0, 3).join(' • ')}${specsList.length > 3 ? '...' : ''}`
+                              : '-'}
                           </div>
                         </td>
+                        <td className="p-3">
+                          <input
+                            type="number"
+                            min="1"
+                            value={qty}
+                            onChange={(e) => updateItemQty(itemId, e.target.value)}
+                            className="w-16 p-1.5 border rounded text-xs"
+                          />
+                        </td>
                         <td className="p-3 text-xs">
-                          <div>₹{item.price} / {item.unit}</div>
+                          <div>₹{item.price} / {item.unit} ({gstRate}% GST)</div>
                           <div className="text-emerald-700 font-semibold">
-                            Total: ₹{(Number(item.price || 0) * 1.18).toFixed(2)} (incl. 18% GST)
+                            Total: ₹{unitRateWithGst.toFixed(2)} / {item.unit}
                           </div>
                         </td>
                         <td className="p-3">
                           <button
                             type="button"
-                            onClick={() => handleRemoveCatalogItem(idx)}
-                            className="text-xs text-red-600 hover:underline"
+                            disabled={savingCatalog}
+                            onClick={() => handleRemoveCatalogItem(idx, itemId)}
+                            className="text-xs text-red-600 hover:underline disabled:opacity-50"
                           >
                             Remove
                           </button>
@@ -548,6 +734,65 @@ export default function ClientDashboard() {
                 )}
               </tbody>
             </table>
+          </div>
+
+          <div className="p-4 bg-white border rounded-xl space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b pb-3">
+              <div className="text-sm font-semibold text-gray-900">
+                Multi-Product Quotation ({selectedItems.length} Selected)
+              </div>
+              <div className="flex flex-wrap gap-3 text-xs">
+                <span>Base: <strong>₹{summaryBase.toFixed(2)}</strong></span>
+                <span>GST: <strong>₹{summaryGst.toFixed(2)}</strong></span>
+                <span className="text-emerald-700 font-bold">Grand Total: ₹{summaryGrand.toFixed(2)}</span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <input
+                type="text"
+                placeholder="Buyer Name"
+                value={quoteBuyerName}
+                onChange={(e) => setQuoteBuyerName(e.target.value)}
+                className="p-2.5 border rounded-lg text-sm"
+              />
+              <input
+                type="email"
+                placeholder="Buyer Email"
+                value={quoteBuyerEmail}
+                onChange={(e) => setQuoteBuyerEmail(e.target.value)}
+                className="p-2.5 border rounded-lg text-sm"
+              />
+              <input
+                type="email"
+                placeholder="Supplier Email"
+                value={quoteSupplierEmail}
+                onChange={(e) => setQuoteSupplierEmail(e.target.value)}
+                className="p-2.5 border rounded-lg text-sm"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                disabled={quoteBusy || selectedItems.length === 0}
+                onClick={() => handleGenerateQuotation(false)}
+                className="px-4 py-2 bg-gray-900 text-white text-xs font-semibold rounded-lg disabled:opacity-50"
+              >
+                {quoteBusy ? 'Please wait...' : 'Download PDF Quotation'}
+              </button>
+              <button
+                type="button"
+                disabled={quoteBusy || selectedItems.length === 0}
+                onClick={() => handleGenerateQuotation(true)}
+                className="px-4 py-2 bg-emerald-600 text-white text-xs font-semibold rounded-lg disabled:opacity-50"
+              >
+                {quoteBusy ? 'Sending...' : 'Send Email (Buyer + Supplier)'}
+              </button>
+              {quoteActionMsg && (
+                <span className="text-xs font-medium text-blue-700">{quoteActionMsg}</span>
+              )}
+            </div>
           </div>
         </div>
       ) : (
