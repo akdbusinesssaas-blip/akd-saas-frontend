@@ -5,10 +5,40 @@ import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
 import UpgradeButton from '@/components/UpgradeButton';
 
+const PLAN_DETAILS = {
+  basic: {
+    name: 'Basic Plan',
+    price: '₹799 / month',
+    seats: '1 Seat',
+    features: [
+      '1 User / Single Device Login',
+      'IndiaMART Push API Instant Auto-Reply',
+      'TradeIndia Inquiry Auto-Sync (हर 2 मिनट)',
+      'Gemini AI Smart Quotation Reply',
+      'Meta WhatsApp Cloud API Integration',
+      'Live Leads & Reply Status Dashboard'
+    ]
+  },
+  pro: {
+    name: 'Pro Plan',
+    price: '₹1,499 / month',
+    seats: '5 Seats',
+    features: [
+      '5 Team Seats (Multi-User Access)',
+      'Basic Plan की सभी सुविधाएँ शामिल',
+      '2-Way WhatsApp AI Follow-up Chat',
+      'Custom Product, MOQ व GST AI Context',
+      'Unlimited Leads Tracking & Logs',
+      'Priority Support'
+    ]
+  }
+};
+
 export default function ClientDashboard() {
   const [user, setUser] = useState(null);
   const [client, setClient] = useState(null);
   const [activeTab, setActiveTab] = useState('leads');
+  const [showPlansModal, setShowPlansModal] = useState(false);
   const [leads, setLeads] = useState([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -61,9 +91,10 @@ export default function ClientDashboard() {
       .single();
 
     if (!clientRow) {
+      const initialName = authUser.user_metadata?.company_name || 'My B2B Company';
       const { data: newClient } = await supabase
         .from('clients')
-        .insert({ owner_id: authUser.id, company_name: 'My B2B Company' })
+        .insert({ owner_id: authUser.id, company_name: initialName })
         .select()
         .single();
       clientRow = newClient;
@@ -179,34 +210,65 @@ export default function ClientDashboard() {
     }
   }
 
-  if (loading) return <div className="p-8 text-center text-gray-500">Loading AKD Dashboard...</div>;
+  if (loading) return <div className="p-8 text-center text-gray-500">Loading Dashboard...</div>;
   if (!user) {
     return (
       <div className="p-8 text-center space-y-3">
-        <p className="text-gray-700">कृपया पहले लॉगिन करें।</p>
+        <p className="text-gray-700">कृपया पहले लॉगिन या रजिस्टर करें।</p>
         <Link href="/login" className="inline-block px-4 py-2 bg-blue-600 text-white rounded-lg text-sm">
-          Login Page पर जाएं
+          Login / Register Page पर जाएं
         </Link>
       </div>
     );
   }
+
+  const currentTier = client?.plan_tier || 'trial';
 
   return (
     <div className="max-w-5xl mx-auto p-4 sm:p-6 space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b pb-4">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">
-            <span className="text-blue-600">AKD</span> — {companyName || 'Dashboard'}
+            {companyName || 'My B2B Company'}
           </h1>
-          <p className="text-sm text-gray-500">
-            Plan: {client?.plan_tier?.toUpperCase()} ({client?.max_seats || 1} Seat)
-          </p>
+          <div className="flex items-center gap-2 mt-1">
+            <span
+              className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${
+                currentTier === 'pro'
+                  ? 'bg-purple-100 text-purple-800'
+                  : currentTier === 'basic'
+                  ? 'bg-emerald-100 text-emerald-800'
+                  : 'bg-gray-100 text-gray-700'
+              }`}
+            >
+              {currentTier === 'pro'
+                ? 'Active Plan: PRO (5 Seats)'
+                : currentTier === 'basic'
+                ? 'Active Plan: BASIC (1 Seat)'
+                : 'Active Plan: TRIAL (1 Seat)'}
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowPlansModal(true)}
+              className="text-xs text-blue-600 font-medium underline"
+            >
+              {currentTier === 'trial' ? 'View Basic & Pro Services' : 'View Plan Services'}
+            </button>
+          </div>
         </div>
+
         <div className="flex flex-wrap items-center gap-2">
-          {client?.plan_tier === 'trial' && (
+          <button
+            type="button"
+            onClick={() => setShowPlansModal(true)}
+            className="px-4 py-2 bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-lg text-xs sm:text-sm font-semibold hover:bg-indigo-100"
+          >
+            Plans & Services
+          </button>
+          {currentTier === 'trial' && (
             <UpgradeButton client={client} userEmail={user.email} planTier="basic" onUpgraded={initDashboard} />
           )}
-          {client?.plan_tier !== 'pro' && (
+          {currentTier !== 'pro' && (
             <UpgradeButton client={client} userEmail={user.email} planTier="pro" onUpgraded={initDashboard} />
           )}
           <button
@@ -227,6 +289,81 @@ export default function ClientDashboard() {
           </button>
         </div>
       </div>
+
+      {showPlansModal && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-2xl w-full p-5 sm:p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b pb-3">
+              <h2 className="text-lg font-bold text-gray-900">
+                {currentTier === 'trial'
+                  ? 'Basic & Pro Plans — All Services'
+                  : `${PLAN_DETAILS[currentTier]?.name || 'Your Plan'} Services`}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setShowPlansModal(false)}
+                className="px-3 py-1 bg-gray-100 rounded-lg text-sm font-medium text-gray-700"
+              >
+                Close ✕
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {(currentTier === 'trial' || currentTier === 'basic') && (
+                <div className={`p-4 rounded-xl border-2 space-y-3 ${currentTier === 'basic' ? 'border-emerald-500 bg-emerald-50/30' : 'border-gray-200'}`}>
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <h3 className="font-bold text-gray-900">{PLAN_DETAILS.basic.name}</h3>
+                      <p className="text-sm font-semibold text-emerald-700">{PLAN_DETAILS.basic.price}</p>
+                    </div>
+                    {currentTier === 'basic' && (
+                      <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 text-xs font-semibold rounded-full">
+                        Active
+                      </span>
+                    )}
+                  </div>
+                  <ul className="space-y-1.5 text-xs text-gray-700">
+                    {PLAN_DETAILS.basic.features.map((f, idx) => (
+                      <li key={idx}>✓ {f}</li>
+                    ))}
+                  </ul>
+                  {currentTier === 'trial' && (
+                    <div className="pt-2">
+                      <UpgradeButton client={client} userEmail={user.email} planTier="basic" onUpgraded={initDashboard} />
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {(currentTier === 'trial' || currentTier === 'basic' || currentTier === 'pro') && (
+                <div className={`p-4 rounded-xl border-2 space-y-3 ${currentTier === 'pro' ? 'border-purple-500 bg-purple-50/30 sm:col-span-2' : 'border-blue-500 bg-blue-50/20'}`}>
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <h3 className="font-bold text-gray-900">{PLAN_DETAILS.pro.name}</h3>
+                      <p className="text-sm font-semibold text-blue-700">{PLAN_DETAILS.pro.price}</p>
+                    </div>
+                    {currentTier === 'pro' && (
+                      <span className="px-2 py-0.5 bg-purple-100 text-purple-800 text-xs font-semibold rounded-full">
+                        Active
+                      </span>
+                    )}
+                  </div>
+                  <ul className="space-y-1.5 text-xs text-gray-700">
+                    {PLAN_DETAILS.pro.features.map((f, idx) => (
+                      <li key={idx}>✓ {f}</li>
+                    ))}
+                  </ul>
+                  {currentTier !== 'pro' && (
+                    <div className="pt-2">
+                      <UpgradeButton client={client} userEmail={user.email} planTier="pro" onUpgraded={initDashboard} />
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {activeTab === 'leads' ? (
         <div className="space-y-4">
