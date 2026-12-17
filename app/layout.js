@@ -1,12 +1,12 @@
 import './globals.css';
 
 export const metadata = {
-  title: 'AKD — B2B Lead Auto-Reply',
-  description: 'IndiaMART & TradeIndia Auto-Reply SaaS',
+  title: 'BS Sangnex AI CRM — B2B Lead & Quotation Automation',
+  description: 'IndiaMART & TradeIndia AI Auto-Reply, Quotation & WhatsApp CRM',
   appleWebApp: {
     capable: true,
     statusBarStyle: 'default',
-    title: 'AKD'
+    title: 'Sangnex AI'
   }
 };
 
