@@ -1,8 +1,8 @@
 export default function manifest() {
   return {
-    name: 'AKD Lead Auto-Reply',
-    short_name: 'AKD',
-    description: 'IndiaMART & TradeIndia Auto-Reply Dashboard',
+    name: 'BS Sangnex AI CRM',
+    short_name: 'Sangnex AI',
+    description: 'IndiaMART & TradeIndia AI Auto-Reply & Quotation CRM',
     start_url: '/dashboard',
     display: 'standalone',
     background_color: '#ffffff',
