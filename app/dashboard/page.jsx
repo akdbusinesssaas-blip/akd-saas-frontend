@@ -192,6 +192,17 @@ export default function ClientDashboard() {
     window.location.href = '/login';
   }
 
+  function openWhatsAppChat(phone, message) {
+    const digits = String(phone || '').replace(/\D/g, '');
+    if (!digits) {
+      alert('कृपया पहले Buyer का सही मोबाइल नंबर भरें।');
+      return;
+    }
+    const formatted = digits.length === 10 ? `91${digits}` : digits;
+    const url = `https://wa.me/${formatted}?text=${encodeURIComponent(message)}`;
+    window.open(url, '_blank', 'noopener,noreferrer');
+  }
+
   const parsedSpecs = newItem.specifications_text
     .split('\n')
     .map((s) => s.trim())
@@ -344,6 +355,42 @@ export default function ClientDashboard() {
   const summaryBase = selectedItems.reduce((sum, i) => sum + i.baseTotal, 0);
   const summaryGst = selectedItems.reduce((sum, i) => sum + i.gstAmount, 0);
   const summaryGrand = selectedItems.reduce((sum, i) => sum + i.lineTotal, 0);
+
+  function handleSendQuotationWhatsApp() {
+    if (selectedItems.length === 0) {
+      setQuoteActionMsg('कृपया कम से कम 1 Product सेलेक्ट (Check) करें।');
+      return;
+    }
+    if (!quoteBuyerPhone.trim()) {
+      setQuoteActionMsg('कृपया Buyer का Contact Number भरें।');
+      return;
+    }
+
+    const lines = selectedItems.map(
+      (item, idx) =>
+        `${idx + 1}. ${item.product_name} | Qty: ${item.qty} ${item.unit} | Rate: Rs.${Number(item.price || 0).toFixed(2)} + ${item.gst_rate}% GST = Rs.${item.lineTotal.toFixed(2)}`
+    );
+
+    const msg = [
+      `Namaste ${quoteBuyerName.trim() || 'Sir/Madam'},`,
+      `Official Quotation from *${companyName || 'Our Company'}*`,
+      quoteBuyerCompany.trim() ? `Buyer: ${quoteBuyerCompany.trim()}` : '',
+      '',
+      ...lines,
+      '',
+      `Base Total: Rs.${summaryBase.toFixed(2)}`,
+      `Total GST: Rs.${summaryGst.toFixed(2)}`,
+      `*Grand Total (Incl. GST): Rs.${summaryGrand.toFixed(2)}*`,
+      '',
+      'Note: Loading / Forwarding / Transportation charges extra as actual.',
+      supplierDetails.phone ? `Contact: ${supplierDetails.phone}` : ''
+    ]
+      .filter((line) => line !== '')
+      .join('\n');
+
+    openWhatsAppChat(quoteBuyerPhone.trim(), msg);
+    setQuoteActionMsg('WhatsApp Business chat खुल रहा है!');
+  }
 
   async function handleGenerateQuotation(sendEmail) {
     if (selectedItems.length === 0) {
@@ -562,13 +609,14 @@ export default function ClientDashboard() {
                   <th className="p-3">Product</th>
                   <th className="p-3">Source</th>
                   <th className="p-3">Auto-Reply</th>
+                  <th className="p-3">WhatsApp</th>
                   <th className="p-3">Time</th>
                 </tr>
               </thead>
               <tbody className="divide-y">
                 {leads.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="p-6 text-center text-gray-500">
+                    <td colSpan={6} className="p-6 text-center text-gray-500">
                       अभी कोई enquiry नहीं आई है।
                     </td>
                   </tr>
@@ -593,6 +641,20 @@ export default function ClientDashboard() {
                         >
                           {lead.reply_status}
                         </span>
+                      </td>
+                      <td className="p-3">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            openWhatsAppChat(
+                              lead.buyer_phone,
+                              `Namaste ${lead.buyer_name || 'Sir/Madam'}, thank you for your enquiry for ${lead.product_name || 'our product'} at ${companyName || 'our company'}. Please share required quantity so we can send you our best PDF quotation.\n\nNote: Applicable GST & Loading/Forwarding/Transportation charges extra as actual.`
+                            )
+                          }
+                          className="px-2.5 py-1 bg-green-600 text-white rounded-md text-xs font-semibold hover:bg-green-700 whitespace-nowrap"
+                        >
+                          WhatsApp
+                        </button>
                       </td>
                       <td className="p-3 text-xs text-gray-500">
                         {new Date(lead.created_at).toLocaleString('en-IN')}
@@ -894,6 +956,14 @@ export default function ClientDashboard() {
                 className="px-4 py-2 bg-emerald-600 text-white text-xs font-semibold rounded-lg disabled:opacity-50"
               >
                 {quoteBusy ? 'Sending...' : 'Send Email (Buyer + Supplier)'}
+              </button>
+              <button
+                type="button"
+                disabled={selectedItems.length === 0}
+                onClick={handleSendQuotationWhatsApp}
+                className="px-4 py-2 bg-green-600 text-white text-xs font-semibold rounded-lg hover:bg-green-700 disabled:opacity-50"
+              >
+                Send on WhatsApp
               </button>
               {quoteActionMsg && (
                 <span className="text-xs font-medium text-blue-700">{quoteActionMsg}</span>
