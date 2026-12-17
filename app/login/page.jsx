@@ -7,13 +7,14 @@ import { supabase } from '@/lib/supabase';
 export default function LoginPage() {
   const router = useRouter();
   const [mode, setMode] = useState('login');
+  const [email, setEmail] = useState('');
   const [companyName, setCompanyName] = useState('');
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
-  const [email, setEmail] = useState('');
   const [website, setWebsite] = useState('');
   const [loading, setLoading] = useState(false);
   const [msg, setMsg] = useState('');
+  const [isError, setIsError] = useState(false);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
@@ -21,167 +22,166 @@ export default function LoginPage() {
     });
   }, [router]);
 
-  function switchMode(newMode) {
-    setMode(newMode);
-    setMsg('');
-  }
-
   async function handleSubmit(e) {
     e.preventDefault();
-    setLoading(true);
-    setMsg('');
-
     const cleanEmail = email.trim();
-
-    if (mode === 'register') {
-      if (!companyName.trim() || !fullName.trim() || !phone.trim() || !cleanEmail) {
-        setMsg('कृपया सभी जरूरी (*) जानकारी भरें।');
-        setLoading(false);
-        return;
-      }
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      setIsError(true);
+      setMsg('कृपया सही Email ID डालें।');
+      return;
     }
 
-    const otpOptions = {
+    setLoading(true);
+    setMsg('');
+    setIsError(false);
+
+    const options = {
       shouldCreateUser: true,
-      emailRedirectTo: `${window.location.origin}/dashboard`,
+      emailRedirectTo: `${window.location.origin}/dashboard`
     };
 
     if (mode === 'register') {
-      otpOptions.data = {
+      if (!companyName.trim()) {
+        setLoading(false);
+        setIsError(true);
+        setMsg('कृपया अपनी Company Name भरें।');
+        return;
+      }
+      options.data = {
         company_name: companyName.trim(),
         full_name: fullName.trim(),
         phone: phone.trim(),
-        website: website.trim(),
+        website: website.trim()
       };
     }
 
     const { error } = await supabase.auth.signInWithOtp({
       email: cleanEmail,
-      options: otpOptions,
+      options
     });
 
+    setLoading(false);
     if (error) {
+      setIsError(true);
       setMsg(`Error: ${error.message}`);
     } else {
-      setMsg(
-        mode === 'register'
-          ? 'Registration सफल! आपके ईमेल पर Login Link भेज दिया गया है। ईमेल खोलकर "Sign in" पर टैप करें (अगर Gmail में खुले तो "Open in Chrome" चुनें)।'
-          : 'आपके ईमेल पर Login Link भेज दिया गया है! ईमेल में "Sign in" पर टैप करें।'
-      );
+      setIsError(false);
+      setMsg('Login link आपके ईमेल पर भेज दिया गया है! कृपया अपना Gmail चेक करें।');
     }
-    setLoading(false);
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-4 bg-gray-50">
-      <div className="w-full max-w-md bg-white p-6 rounded-2xl border shadow-sm space-y-5">
-        <div>
-          <h1 className="text-2xl font-bold text-blue-600">AKD B2B SaaS</h1>
-          <p className="text-sm text-gray-500 mt-1">
-            IndiaMART &amp; TradeIndia Auto-Reply Platform
+    <div className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
+      <div className="w-full max-w-md bg-white border rounded-2xl shadow-sm p-6 space-y-5">
+        <div className="text-center space-y-1">
+          <h1 className="text-2xl font-bold text-blue-600">BS Sangnex AI CRM</h1>
+          <p className="text-sm text-gray-500">
+            IndiaMART &amp; TradeIndia Auto-Reply &amp; Quotation Platform
           </p>
         </div>
 
-        <div className="grid grid-cols-2 bg-gray-100 p-1 rounded-xl">
+        <div className="grid grid-cols-2 bg-gray-100 p-1 rounded-xl text-sm font-medium">
           <button
             type="button"
-            onClick={() => switchMode('login')}
-            className={`py-2 text-sm font-semibold rounded-lg transition ${
-              mode === 'login'
-                ? 'bg-white text-blue-600 shadow-sm'
-                : 'text-gray-600'
+            onClick={() => {
+              setMode('login');
+              setMsg('');
+            }}
+            className={`py-2 rounded-lg transition ${
+              mode === 'login' ? 'bg-white text-blue-600 shadow-sm' : 'text-gray-600'
             }`}
           >
             Login
           </button>
           <button
             type="button"
-            onClick={() => switchMode('register')}
-            className={`py-2 text-sm font-semibold rounded-lg transition ${
-              mode === 'register'
-                ? 'bg-white text-blue-600 shadow-sm'
-                : 'text-gray-600'
+            onClick={() => {
+              setMode('register');
+              setMsg('');
+            }}
+            className={`py-2 rounded-lg transition ${
+              mode === 'register' ? 'bg-white text-blue-600 shadow-sm' : 'text-gray-600'
             }`}
           >
             New Registration
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-3">
+        <form onSubmit={handleSubmit} className="space-y-4">
           {mode === 'register' && (
             <>
               <div>
-                <label className="block text-xs font-medium text-gray-600 mb-1">
+                <label className="block text-xs font-medium text-gray-700 mb-1">
                   Company Name *
                 </label>
                 <input
                   type="text"
                   required
-                  placeholder="जैसे: Jamui Agro Industries"
+                  placeholder="जैसे: BS Sangnex Enterprises"
                   value={companyName}
                   onChange={(e) => setCompanyName(e.target.value)}
-                  className="w-full p-3 border rounded-xl text-sm"
+                  className="w-full p-3 border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-gray-600 mb-1">
-                  Owner / Contact Name *
+                <label className="block text-xs font-medium text-gray-700 mb-1">
+                  Full Name
                 </label>
                 <input
                   type="text"
-                  required
-                  placeholder="जैसे: Rahul Sharma"
+                  placeholder="आपका नाम"
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
-                  className="w-full p-3 border rounded-xl text-sm"
+                  className="w-full p-3 border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
               </div>
 
-              <div>
-                <label className="block text-xs font-medium text-gray-600 mb-1">
-                  Mobile / WhatsApp Number *
-                </label>
-                <input
-                  type="tel"
-                  required
-                  placeholder="जैसे: 9876543210"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  className="w-full p-3 border rounded-xl text-sm"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-gray-700 mb-1">
+                    Mobile Number
+                  </label>
+                  <input
+                    type="tel"
+                    placeholder="10-digit mobile"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    className="w-full p-3 border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-gray-700 mb-1">
+                    Website (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="https://example.com"
+                    value={website}
+                    onChange={(e) => setWebsite(e.target.value)}
+                    className="w-full p-3 border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
               </div>
             </>
           )}
 
           <div>
-            <label className="block text-xs font-medium text-gray-600 mb-1">
+            <label htmlFor="email" className="block text-xs font-medium text-gray-700 mb-1">
               Email ID (Login Link के लिए) *
             </label>
             <input
+              id="email"
+              name="email"
               type="email"
+              autoComplete="email"
               required
-              placeholder="जैसे: yourname@gmail.com"
+              placeholder="name@company.com"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="w-full p-3 border rounded-xl text-sm"
+              className="w-full p-3 border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
           </div>
-
-          {mode === 'register' && (
-            <div>
-              <label className="block text-xs font-medium text-gray-600 mb-1">
-                Company Website (Optional)
-              </label>
-              <input
-                type="text"
-                placeholder="जैसे: www.yourcompany.com (जरूरी नहीं)"
-                value={website}
-                onChange={(e) => setWebsite(e.target.value)}
-                className="w-full p-3 border rounded-xl text-sm"
-              />
-            </div>
-          )}
 
           <button
             type="submit"
@@ -189,17 +189,21 @@ export default function LoginPage() {
             className="w-full py-3 bg-blue-600 text-white rounded-xl text-sm font-semibold hover:bg-blue-700 disabled:opacity-50"
           >
             {loading
-              ? 'Sending Link...'
+              ? 'कृपया प्रतीक्षा करें...'
               : mode === 'register'
-              ? 'Register करें और Link पाएँ'
+              ? 'रजिस्टर करें व Login Link भेजें'
               : 'ईमेल पर Login Link भेजें'}
           </button>
         </form>
 
         {msg && (
-          <p className="text-xs text-center text-blue-700 font-medium bg-blue-50 p-3 rounded-lg">
+          <div
+            className={`p-3 rounded-xl text-xs font-medium ${
+              isError ? 'bg-red-50 text-red-700 border border-red-200' : 'bg-green-50 text-green-700 border border-green-200'
+            }`}
+          >
             {msg}
-          </p>
+          </div>
         )}
       </div>
     </div>
