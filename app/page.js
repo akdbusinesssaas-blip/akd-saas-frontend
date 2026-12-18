@@ -101,7 +101,7 @@ export default function HomePage() {
       price: '₹1,499',
       period: '/ month',
       badge: 'For Active Teams',
-      desc: 'Built for active B2B businesses wanting full automation and higher workflow capacity.',
+      desc: 'Built for active businesses wanting full automation and higher workflow capacity.',
       items: [
         'Everything in Basic Plan',
         'Team member lead visibility',
@@ -145,6 +145,14 @@ export default function HomePage() {
             <a href="#how-it-works" className="hover:text-blue-600">How It Works</a>
             <a href="#pricing" className="hover:text-blue-600">Pricing</a>
             <a href="#faq" className="hover:text-blue-600">FAQ</a>
+            <a
+              href="https://bssangnex.com"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-semibold text-blue-600 hover:underline"
+            >
+              BS SANGNEX Marketplace ↗
+            </a>
           </nav>
           <div className="flex items-center gap-2 sm:gap-3">
             <a
@@ -167,13 +175,21 @@ export default function HomePage() {
       <section className="bg-gradient-to-b from-white to-slate-50 px-4 pb-16 pt-12 sm:px-6 sm:pb-24 sm:pt-20">
         <div className="mx-auto max-w-4xl text-center">
           <span className="inline-block rounded-full border border-blue-200 bg-blue-50 px-3.5 py-1 text-xs font-semibold text-blue-700 sm:text-sm">
-            Built for Indian B2B Suppliers &amp; Wholesalers
+            Built for Indian Suppliers &amp; Wholesalers
           </span>
           <h1 className="mt-5 text-3xl font-extrabold leading-tight tracking-tight text-slate-900 sm:text-5xl">
-            Turn Every IndiaMART &amp; TradeIndia Lead into a Quotation — in Seconds
+            <a
+              href="https://bssangnex.com"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-blue-600 underline decoration-blue-300 underline-offset-4 hover:text-blue-700"
+            >
+              BS SANGNEX Marketplace
+            </a>
+            , IndiaMART &amp; TradeIndia Enquiries — Automatically Converted into Quotations
           </h1>
           <p className="mx-auto mt-5 max-w-2xl text-base leading-relaxed text-slate-600 sm:text-lg">
-            <strong>BS Sangnex AI CRM</strong> captures your B2B enquiries automatically, generates GST-ready PDF quotations, and lets you send replies via <strong>WhatsApp</strong> and <strong>Email</strong> in one click.
+            <strong>BS Sangnex AI CRM</strong> captures your enquiries automatically, generates GST-ready PDF quotations, and lets you send replies via <strong>WhatsApp</strong> and <strong>Email</strong> in one click.
           </p>
           <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
             <a
@@ -190,7 +206,15 @@ export default function HomePage() {
             </a>
           </div>
           <p className="mt-4 text-xs font-medium text-slate-500 sm:text-sm">
-            No coding required · Works on mobile &amp; desktop · Private multi-tenant security
+            No coding required · Works on mobile &amp; desktop · Powered by{' '}
+            <a
+              href="https://bssangnex.com"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-semibold text-blue-600 hover:underline"
+            >
+              BS SANGNEX Marketplace
+            </a>
           </p>
         </div>
       </section>
@@ -223,10 +247,10 @@ export default function HomePage() {
         <div className="mx-auto max-w-6xl">
           <div className="text-center">
             <h2 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
-              Everything You Need to Close B2B Enquiries Faster
+              Everything You Need to Close Enquiries Faster
             </h2>
             <p className="mx-auto mt-2 max-w-2xl text-sm text-slate-600 sm:text-base">
-              Simple tools designed specifically for Indian B2B sales workflows.
+              Simple tools designed specifically for Indian sales workflows.
             </p>
           </div>
           <div className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
@@ -342,9 +366,9 @@ export default function HomePage() {
               key={faq.q}
               className="group rounded-xl border border-slate-200 bg-white p-5 shadow-sm"
             >
-              <summary className="cursor-pointer list-none font-semibold text-slate-900 flex items-center justify-between gap-4">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-4 font-semibold text-slate-900">
                 <span>{faq.q}</span>
-                <span className="text-slate-400 transition group-open:rotate-45 text-xl leading-none">+</span>
+                <span className="text-xl leading-none text-slate-400 transition group-open:rotate-45">+</span>
               </summary>
               <p className="mt-3 text-sm leading-relaxed text-slate-600">{faq.a}</p>
             </details>
@@ -356,17 +380,27 @@ export default function HomePage() {
       <section className="bg-blue-600 px-4 py-14 text-center text-white sm:px-6 sm:py-20">
         <div className="mx-auto max-w-3xl">
           <h2 className="text-2xl font-extrabold tracking-tight sm:text-4xl">
-            Ready to Reply Faster &amp; Win More B2B Orders?
+            Ready to Reply Faster &amp; Win More Orders?
           </h2>
           <p className="mx-auto mt-3 max-w-xl text-sm text-blue-100 sm:text-base">
             Set up your workspace in minutes and start sending GST-ready quotations straight from your phone.
           </p>
-          <a
-            href="/login/"
-            className="mt-7 inline-block rounded-xl bg-white px-8 py-3.5 text-base font-bold text-blue-700 shadow-md hover:bg-blue-50"
-          >
-            Start Your 7-Day Free Trial →
-          </a>
+          <div className="mt-7 flex flex-col items-center justify-center gap-3 sm:flex-row">
+            <a
+              href="/login/"
+              className="w-full rounded-xl bg-white px-8 py-3.5 text-base font-bold text-blue-700 shadow-md hover:bg-blue-50 sm:w-auto"
+            >
+              Start Your 7-Day Free Trial →
+            </a>
+            <a
+              href="https://bssangnex.com"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="w-full rounded-xl border border-blue-200 px-8 py-3.5 text-base font-semibold text-white hover:bg-blue-700 sm:w-auto"
+            >
+              Visit BS SANGNEX Marketplace ↗
+            </a>
+          </div>
         </div>
       </section>
 
@@ -376,10 +410,18 @@ export default function HomePage() {
           <div>
             <p className="font-bold text-slate-800">BS Sangnex AI CRM</p>
             <p className="mt-0.5 text-xs">
-              Automated Lead &amp; Quotation Platform for Indian B2B Businesses
+              Automated Lead &amp; Quotation Platform for Indian Businesses
             </p>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-4 text-xs sm:text-sm">
+            <a
+              href="https://bssangnex.com"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-semibold text-blue-600 hover:underline"
+            >
+              BS SANGNEX Marketplace
+            </a>
             <a href="/login/" className="hover:text-blue-600">Login</a>
             <a href="#pricing" className="hover:text-blue-600">Pricing</a>
             <a href="#faq" className="hover:text-blue-600">FAQ</a>
@@ -389,7 +431,16 @@ export default function HomePage() {
           </div>
         </div>
         <div className="mx-auto mt-6 max-w-6xl border-t border-slate-100 pt-4 text-center text-xs text-slate-400">
-          © 2026 BS Sangnex AI CRM. All rights reserved.
+          © 2026 BS Sangnex AI CRM ·{' '}
+          <a
+            href="https://bssangnex.com"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="hover:text-blue-600"
+          >
+            BS SANGNEX Marketplace
+          </a>
+          . All rights reserved.
         </div>
       </footer>
     </div>
