@@ -256,8 +256,8 @@ export default function VoiceAIPage() {
   const waHref = `https://wa.me/${waNum}?text=${encodeURIComponent(summaryText)}`;
 
   return (
-    <div className="min-h-screen bg-slate-50 px-4 py-4 text-slate-900 sm:py-6">
-      <div className="mx-auto flex min-h-[calc(100vh-2rem)] max-w-2xl flex-col gap-3">
+    <div className="min-h-screen bg-slate-50 px-3 py-3 text-slate-900 sm:px-4 sm:py-6">
+      <div className="mx-auto flex max-w-2xl flex-col gap-3">
         <header className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
           <div>
             <h1 className="text-base font-extrabold text-blue-600 sm:text-lg">BS Sangnex Voice AI</h1>
@@ -300,37 +300,76 @@ export default function VoiceAIPage() {
           </div>
         </header>
 
-        {!started && (
-          <section className="rounded-2xl border border-blue-200 bg-blue-50 p-5 text-center shadow-sm">
-            <p className="text-sm font-bold text-blue-900">1 Tap Mein Hands-Free Voice Call Shuru Hogi</p>
-            <p className="mt-1 text-xs text-blue-700">
-              AI ke bolne ke baad mic apne aap ON ho jayega — baar-baar button dabane ki zaroorat nahi!
-            </p>
-            <button
-              onClick={startCall}
-              className="mt-3 rounded-xl bg-blue-600 px-6 py-3 text-sm font-bold text-white shadow-md hover:bg-blue-700"
-            >
-              ▶️ Start Voice AI Call
-            </button>
-          </section>
-        )}
-
-        <main className="flex-1 space-y-3 overflow-y-auto rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          {messages.map((m, i) => (
-            <div key={i} className={m.sender === 'ai' ? 'flex justify-start' : 'flex justify-end'}>
-              <div
-                className={
-                  m.sender === 'ai'
-                    ? 'max-w-[85%] rounded-2xl rounded-tl-sm bg-slate-100 px-3.5 py-2.5 text-sm text-slate-800'
-                    : 'max-w-[85%] rounded-2xl rounded-tr-sm bg-blue-600 px-3.5 py-2.5 text-sm text-white'
-                }
+        {/* Mic Controls Right Near The Top */}
+        <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+          {!started ? (
+            <div className="text-center">
+              <p className="text-sm font-bold text-blue-900">1 Tap Mein Hands-Free Voice Call Shuru Hogi</p>
+              <p className="mt-1 text-xs text-slate-600">
+                AI ke bolne ke baad mic apne aap ON ho jayega — baar-baar button dabane ki zaroorat nahi!
+              </p>
+              <button
+                onClick={startCall}
+                className="mt-3 rounded-xl bg-blue-600 px-6 py-3 text-sm font-bold text-white shadow-md hover:bg-blue-700"
               >
-                {m.text}
-              </div>
+                ▶️ Start Voice AI Call
+              </button>
             </div>
-          ))}
-          <div ref={chatEndRef} />
-        </main>
+          ) : (
+            <div className="flex flex-col items-center">
+              <button
+                onClick={toggleMic}
+                className={`flex h-16 w-16 items-center justify-center rounded-full text-2xl text-white shadow-lg transition active:scale-95 ${
+                  isListening ? 'bg-red-600 animate-pulse' : 'bg-blue-600 hover:bg-blue-700'
+                }`}
+              >
+                🎤
+              </button>
+              <p className="mt-2 text-center text-xs font-semibold text-slate-600">{status}</p>
+            </div>
+          )}
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleAnswer(input);
+            }}
+            className="mt-3 flex gap-2"
+          >
+            <input
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              placeholder={STEPS[Math.min(stepIndex, STEPS.length - 1)].placeholder}
+              className="flex-1 rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-blue-500 focus:outline-none"
+            />
+            <button
+              type="submit"
+              className="rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white"
+            >
+              Send
+            </button>
+          </form>
+        </section>
+
+        {/* Compact Chat Transcript */}
+        {messages.length > 0 && (
+          <main className="max-h-[38vh] space-y-2.5 overflow-y-auto rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm">
+            {messages.map((m, i) => (
+              <div key={i} className={m.sender === 'ai' ? 'flex justify-start' : 'flex justify-end'}>
+                <div
+                  className={
+                    m.sender === 'ai'
+                      ? 'max-w-[85%] rounded-2xl rounded-tl-sm bg-slate-100 px-3.5 py-2 text-sm text-slate-800'
+                      : 'max-w-[85%] rounded-2xl rounded-tr-sm bg-blue-600 px-3.5 py-2 text-sm text-white'
+                  }
+                >
+                  {m.text}
+                </div>
+              </div>
+            ))}
+            <div ref={chatEndRef} />
+          </main>
+        )}
 
         {completed && (
           <section className="rounded-2xl border border-green-200 bg-green-50 p-4 shadow-sm">
@@ -384,40 +423,6 @@ export default function VoiceAIPage() {
             </div>
           </section>
         )}
-
-        <footer className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="flex flex-col items-center">
-            <button
-              onClick={toggleMic}
-              className={`flex h-16 w-16 items-center justify-center rounded-full text-2xl text-white shadow-lg transition active:scale-95 ${
-                isListening ? 'bg-red-600 animate-pulse' : 'bg-blue-600 hover:bg-blue-700'
-              }`}
-            >
-              🎤
-            </button>
-            <p className="mt-2 text-center text-xs font-semibold text-slate-600">{status}</p>
-          </div>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              handleAnswer(input);
-            }}
-            className="mt-3 flex gap-2"
-          >
-            <input
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              placeholder={STEPS[Math.min(stepIndex, STEPS.length - 1)].placeholder}
-              className="flex-1 rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-blue-500 focus:outline-none"
-            />
-            <button
-              type="submit"
-              className="rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white"
-            >
-              Send
-            </button>
-          </form>
-        </footer>
       </div>
     </div>
   );
