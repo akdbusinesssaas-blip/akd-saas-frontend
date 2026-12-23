@@ -38,18 +38,32 @@ const STEPS = [
 export default function VoiceAIPage() {
   const [lang, setLang] = useState('hi-IN');
   const [voiceEnabled, setVoiceEnabled] = useState(true);
+  const [autoMic, setAutoMic] = useState(true);
   const [started, setStarted] = useState(false);
   const [completed, setCompleted] = useState(false);
   const [stepIndex, setStepIndex] = useState(0);
   const [lead, setLead] = useState({ product: '', quantity: '', city: '', name: '', phone: '' });
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
-  const [status, setStatus] = useState('Pehle "Start Voice AI Call" button dabao');
+  const [status, setStatus] = useState('Call start karne ke liye "Start Voice AI Call" dabao');
   const [isListening, setIsListening] = useState(false);
   const [copied, setCopied] = useState(false);
 
   const recRef = useRef(null);
   const chatEndRef = useRef(null);
+  const stepIndexRef = useRef(0);
+  const leadRef = useRef({ product: '', quantity: '', city: '', name: '', phone: '' });
+  const completedRef = useRef(false);
+  const langRef = useRef('hi-IN');
+  const autoMicRef = useRef(true);
+  const voiceEnabledRef = useRef(true);
+
+  useEffect(() => { stepIndexRef.current = stepIndex; }, [stepIndex]);
+  useEffect(() => { leadRef.current = lead; }, [lead]);
+  useEffect(() => { completedRef.current = completed; }, [completed]);
+  useEffect(() => { langRef.current = lang; }, [lang]);
+  useEffect(() => { autoMicRef.current = autoMic; }, [autoMic]);
+  useEffect(() => { voiceEnabledRef.current = voiceEnabled; }, [voiceEnabled]);
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -62,6 +76,10 @@ export default function VoiceAIPage() {
     if (window.speechSynthesis) {
       window.speechSynthesis.onvoiceschanged = loadVoices;
     }
+    return () => {
+      try { window.speechSynthesis?.cancel(); } catch (_) {}
+      try { recRef.current?.stop(); } catch (_) {}
+    };
   }, []);
 
   const pickVoice = (targetLang) => {
@@ -78,68 +96,142 @@ export default function VoiceAIPage() {
     );
   };
 
-  const speak = (text) => {
-    if (!voiceEnabled || typeof window === 'undefined' || !window.speechSynthesis) return;
+  const startListening = () => {
+    if (completedRef.current || typeof window === 'undefined') return;
+    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRec) {
+      setStatus('Real Google Chrome open karein (ya neeche type karein)');
+      return;
+    }
+    try { recRef.current?.stop(); } catch (_) {}
+
+    const rec = new SpeechRec();
+    rec.lang = langRef.current;
+    rec.interimResults = false;
+    rec.maxAlternatives = 1;
+    rec.onstart = () => {
+      setIsListening(true);
+      setStatus('🎤 Mic ON — boliye, sun raha hoon...');
+    };
+    rec.onresult = (e) => {
+      const transcript = e.results?.[0]?.[0]?.transcript?.trim();
+      if (transcript) handleAnswer(transcript);
+    };
+    rec.onerror = (e) => {
+      setIsListening(false);
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+        setStatus('Chrome mein mic permission Allow karein');
+      } else if (e.error === 'no-speech') {
+        setStatus('Kuch sunai nahi diya — mic dabao aur bolo');
+      } else {
+        setStatus(`Mic pause (${e.error}) — mic dabao ya type karein`);
+      }
+    };
+    rec.onend = () => {
+      setIsListening(false);
+    };
+    recRef.current = rec;
+    try {
+      rec.start();
+    } catch (_) {}
+  };
+
+  const speak = (text, autoListenAfter = true) => {
+    if (!voiceEnabledRef.current || typeof window === 'undefined' || !window.speechSynthesis) {
+      if (autoListenAfter && autoMicRef.current && !completedRef.current) {
+        setTimeout(startListening, 300);
+      }
+      return;
+    }
     try {
       window.speechSynthesis.cancel();
       window.speechSynthesis.resume();
       const utter = new SpeechSynthesisUtterance(text);
-      const chosen = pickVoice(lang);
+      const chosen = pickVoice(langRef.current);
       if (chosen) {
         utter.voice = chosen;
         utter.lang = chosen.lang;
       } else {
-        utter.lang = lang;
+        utter.lang = langRef.current;
       }
       utter.rate = 0.98;
       utter.volume = 1;
-      utter.onstart = () => setStatus('🔊 AI bol raha hai...');
-      utter.onend = () => setStatus('Mic button dabao aur jawab do (ya type karo)');
-      utter.onerror = () => setStatus('Phone media volume check karein ya Chrome use karein');
+      utter.onstart = () => {
+        try { recRef.current?.stop(); } catch (_) {}
+        setIsListening(false);
+        setStatus('🔊 AI bol raha hai...');
+      };
+      utter.onend = () => {
+        if (autoListenAfter && autoMicRef.current && !completedRef.current) {
+          setTimeout(startListening, 250);
+        } else if (!completedRef.current) {
+          setStatus('Mic button dabao aur jawab do');
+        }
+      };
+      utter.onerror = () => {
+        if (autoListenAfter && autoMicRef.current && !completedRef.current) {
+          setTimeout(startListening, 300);
+        } else {
+          setStatus('Speaker error — Chrome & media volume check karein');
+        }
+      };
       window.speechSynthesis.speak(utter);
-    } catch (_) {}
+    } catch (_) {
+      if (autoListenAfter && autoMicRef.current && !completedRef.current) {
+        setTimeout(startListening, 300);
+      }
+    }
   };
 
-  const askStep = (idx, activeLang = lang) => {
+  const askStep = (idx, activeLang = langRef.current) => {
     const step = STEPS[idx];
     const msg = activeLang === 'en-IN' ? step.en : step.hi;
     setMessages((prev) => [...prev, { sender: 'ai', text: msg }]);
-    speak(msg);
+    speak(msg, true);
   };
 
   const startCall = () => {
     setStarted(true);
     setCompleted(false);
+    completedRef.current = false;
     setStepIndex(0);
-    setLead({ product: '', quantity: '', city: '', name: '', phone: '' });
+    stepIndexRef.current = 0;
+    const empty = { product: '', quantity: '', city: '', name: '', phone: '' };
+    setLead(empty);
+    leadRef.current = empty;
     setMessages([]);
-    askStep(0, lang);
+    askStep(0, langRef.current);
   };
 
   const handleAnswer = (rawText) => {
     const text = rawText.trim();
-    if (!text || completed) return;
+    if (!text || completedRef.current) return;
     if (!started) setStarted(true);
+    try { recRef.current?.stop(); } catch (_) {}
 
     setMessages((prev) => [...prev, { sender: 'user', text }]);
     setInput('');
 
-    const current = STEPS[stepIndex];
-    const updatedLead = { ...lead, [current.key]: text };
+    const idx = stepIndexRef.current;
+    const current = STEPS[idx];
+    const updatedLead = { ...leadRef.current, [current.key]: text };
     setLead(updatedLead);
+    leadRef.current = updatedLead;
 
-    const next = stepIndex + 1;
+    const next = idx + 1;
     if (next < STEPS.length) {
       setStepIndex(next);
-      setTimeout(() => askStep(next, lang), 250);
+      stepIndexRef.current = next;
+      setTimeout(() => askStep(next, langRef.current), 250);
     } else {
       setCompleted(true);
+      completedRef.current = true;
       const doneMsg =
-        lang === 'en-IN'
+        langRef.current === 'en-IN'
           ? `Thank you ${updatedLead.name}! Your enquiry for ${updatedLead.quantity} of ${updatedLead.product} (${updatedLead.city}) is ready. We will share your GST quotation on WhatsApp shortly.`
           : `Dhanyavaad ${updatedLead.name}! Aapki ${updatedLead.product} (${updatedLead.quantity}, ${updatedLead.city}) ki enquiry capture ho gayi hai. Hum jaldi hi aapko WhatsApp par GST quotation bhejenge.`;
       setMessages((prev) => [...prev, { sender: 'ai', text: doneMsg }]);
-      speak(doneMsg);
+      speak(doneMsg, false);
       setStatus('Enquiry complete! Neeche se WhatsApp par bhej sakte ho.');
     }
   };
@@ -149,39 +241,13 @@ export default function VoiceAIPage() {
       startCall();
       return;
     }
-    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRec) {
-      setStatus('Is browser mein mic support nahi hai — neeche type karein');
-      return;
-    }
     if (isListening && recRef.current) {
       recRef.current.stop();
+      setIsListening(false);
+      setStatus('Mic paused — dubara dabao bolne ke liye');
       return;
     }
-    const rec = new SpeechRec();
-    rec.lang = lang;
-    rec.interimResults = false;
-    rec.maxAlternatives = 1;
-    rec.onstart = () => {
-      setIsListening(true);
-      setStatus('Sun raha hoon... boliye');
-    };
-    rec.onresult = (e) => {
-      const transcript = e.results?.[0]?.[0]?.transcript?.trim();
-      if (transcript) handleAnswer(transcript);
-    };
-    rec.onerror = (e) => {
-      setStatus(
-        e.error === 'not-allowed'
-          ? 'Chrome mein mic permission Allow karein'
-          : `Mic error (${e.error}) — dubara try karein ya type karein`
-      );
-    };
-    rec.onend = () => setIsListening(false);
-    recRef.current = rec;
-    try {
-      rec.start();
-    } catch (_) {}
+    startListening();
   };
 
   const summaryText = `New Voice AI Enquiry (BS Sangnex):\nProduct: ${lead.product}\nQuantity: ${lead.quantity}\nCity: ${lead.city}\nBuyer: ${lead.name}\nPhone: ${lead.phone}`;
@@ -192,10 +258,10 @@ export default function VoiceAIPage() {
   return (
     <div className="min-h-screen bg-slate-50 px-4 py-4 text-slate-900 sm:py-6">
       <div className="mx-auto flex min-h-[calc(100vh-2rem)] max-w-2xl flex-col gap-3">
-        <header className="flex items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
+        <header className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
           <div>
             <h1 className="text-base font-extrabold text-blue-600 sm:text-lg">BS Sangnex Voice AI</h1>
-            <p className="text-[11px] font-medium text-slate-500">Free Browser Voice Assistant · ₹0 Call Cost</p>
+            <p className="text-[11px] font-medium text-slate-500">Hands-Free Auto-Mic · ₹0 Call Cost</p>
           </div>
           <div className="flex items-center gap-1.5">
             <select
@@ -207,8 +273,18 @@ export default function VoiceAIPage() {
               <option value="en-IN">English (IN)</option>
             </select>
             <button
-              onClick={() => speak('Namaste! BS Sangnex Voice AI speaker test bilkul sahi chal raha hai.')}
-              className="rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-semibold text-blue-700"
+              onClick={() => setAutoMic(!autoMic)}
+              className={`rounded-lg border px-2 py-1.5 text-xs font-semibold ${
+                autoMic
+                  ? 'border-green-200 bg-green-50 text-green-700'
+                  : 'border-slate-300 bg-white text-slate-600'
+              }`}
+            >
+              Auto-Mic: {autoMic ? 'ON' : 'OFF'}
+            </button>
+            <button
+              onClick={() => speak('Namaste! BS Sangnex Voice AI speaker test bilkul sahi chal raha hai.', false)}
+              className="rounded-lg border border-blue-200 bg-blue-50 px-2 py-1.5 text-xs font-semibold text-blue-700"
             >
               Test
             </button>
@@ -217,17 +293,19 @@ export default function VoiceAIPage() {
                 if (voiceEnabled) window.speechSynthesis?.cancel();
                 setVoiceEnabled(!voiceEnabled);
               }}
-              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700"
+              className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-semibold text-slate-700"
             >
-              {voiceEnabled ? '🔊 ON' : '🔇 OFF'}
+              {voiceEnabled ? '🔊' : '🔇'}
             </button>
           </div>
         </header>
 
         {!started && (
           <section className="rounded-2xl border border-blue-200 bg-blue-50 p-5 text-center shadow-sm">
-            <p className="text-sm font-bold text-blue-900">Voice Call Shuru Karne Ke Liye Tap Karo</p>
-            <p className="mt-1 text-xs text-blue-700">Phone ka media volume ON rakho aur mic permission Allow karo.</p>
+            <p className="text-sm font-bold text-blue-900">1 Tap Mein Hands-Free Voice Call Shuru Hogi</p>
+            <p className="mt-1 text-xs text-blue-700">
+              AI ke bolne ke baad mic apne aap ON ho jayega — baar-baar button dabane ki zaroorat nahi!
+            </p>
             <button
               onClick={startCall}
               className="mt-3 rounded-xl bg-blue-600 px-6 py-3 text-sm font-bold text-white shadow-md hover:bg-blue-700"
