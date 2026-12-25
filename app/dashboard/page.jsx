@@ -32,6 +32,8 @@ export default function ClientDashboard() {
   const [companyName, setCompanyName] = useState('');
   const [aiContext, setAiContext] = useState('');
   const [imWebhookUrl, setImWebhookUrl] = useState('');
+  const [bsWebhookToken, setBsWebhookToken] = useState('');
+  const [bsWebhookUrl, setBsWebhookUrl] = useState('');
 
   const [catalog, setCatalog] = useState([]);
   const [newItem, setNewItem] = useState({
@@ -158,6 +160,8 @@ export default function ClientDashboard() {
     rows.forEach((row) => {
       if (row.provider === 'indiamart') {
         setImWebhookUrl(`${backendUrl}/api/webhooks/indiamart/${row.webhook_token}`);
+        setBsWebhookToken(row.webhook_token || '');
+        setBsWebhookUrl(`${backendUrl}/api/webhook/bssangnex`);
       } else if (row.provider === 'tradeindia') {
         setTiCreds({
           api_url: row.credentials?.api_url || '',
@@ -973,6 +977,61 @@ export default function ClientDashboard() {
         </div>
       ) : (
         <form onSubmit={handleSaveSettings} className="space-y-6">
+          <div className="p-4 border-2 border-teal-500 rounded-xl bg-teal-50/60 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-semibold text-teal-900">BS SANGNEX Seller Portal API Integration</h3>
+              <a
+                href="https://seller.bssangnex.com"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-xs font-semibold text-indigo-700 hover:underline"
+              >
+                Open Seller Portal ↗
+              </a>
+            </div>
+            <p className="text-xs text-gray-700">
+              Copy this API Key &amp; Webhook URL and paste them into <strong>seller.bssangnex.com → Settings → Account Settings → BS Sangnex AI CRM API Integration</strong>:
+            </p>
+            <div className="space-y-1">
+              <label className="text-[11px] font-semibold text-gray-700">CRM API Key (x-api-key)</label>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  readOnly
+                  value={bsWebhookToken}
+                  placeholder="Loading..."
+                  className="w-full p-2 text-xs bg-white border rounded-lg font-mono"
+                />
+                <button
+                  type="button"
+                  onClick={() => navigator.clipboard.writeText(bsWebhookToken)}
+                  className="px-3 py-2 bg-teal-700 text-white text-xs font-semibold rounded-lg shrink-0"
+                >
+                  Copy Key
+                </button>
+              </div>
+            </div>
+            <div className="space-y-1">
+              <label className="text-[11px] font-semibold text-gray-700">CRM Webhook URL</label>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  readOnly
+                  value={bsWebhookUrl}
+                  placeholder="https://akd-saas-backend.onrender.com/api/webhook/bssangnex"
+                  className="w-full p-2 text-xs bg-white border rounded-lg font-mono"
+                />
+                <button
+                  type="button"
+                  onClick={() => navigator.clipboard.writeText(bsWebhookUrl)}
+                  className="px-3 py-2 bg-gray-800 text-white text-xs font-semibold rounded-lg shrink-0"
+                >
+                  Copy URL
+                </button>
+              </div>
+            </div>
+          </div>
+
           <div className="p-4 border rounded-xl bg-blue-50/50 space-y-2">
             <h3 className="font-semibold">1. IndiaMART Push API Webhook URL</h3>
             <p className="text-xs text-gray-600">
