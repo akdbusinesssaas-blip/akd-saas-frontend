@@ -164,7 +164,13 @@ export default function ClientDashboard() {
     const digits = String(phone || '').replace(/\D/g, '');
     if (!digits) { alert('कृपया पहले Buyer का सही मोबाइल नंबर भरें।'); return; }
     const formatted = digits.length === 10 ? `91${digits}` : digits;
-    window.open(`https://wa.me/${formatted}?text=${encodeURIComponent(message)}`, '_blank', 'noopener,noreferrer');
+    const text = encodeURIComponent(message || '');
+    const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+    if (isMobile) {
+      window.location.href = `whatsapp://send?phone=${formatted}&text=${text}`;
+    } else {
+      window.open(`https://wa.me/${formatted}?text=${text}`, '_blank', 'noopener,noreferrer');
+    }
   }
 
   function prefillQuoteFromLead(lead) {
@@ -930,7 +936,11 @@ export default function ClientDashboard() {
                         <div className="font-semibold text-[10px] opacity-80 mb-0.5">
                           {isOut ? `You (${langLabel(preferredLanguage)} → ${langLabel(m.buyer_lang)})` : `Buyer (${langLabel(m.buyer_lang)})`}
                         </div>
-                        <div>{isOut ? (m.original_text || m.message_text) : (m.translated_text || m.original_text || m.message_text)}</div>
+                        <div>
+                          {isOut
+                            ? (m.original_text || m.message_text || m.reply_text || m.body || m.content || m.text || 'Message sent')
+                            : (m.translated_text || m.original_text || m.message_text || m.body || m.content || m.text || 'Message received')}
+                        </div>
                         {m.translated_text && m.original_text && m.translated_text !== m.original_text && (
                           <div className="text-[10px] opacity-80 mt-0.5">
                             {isOut ? `Sent: ${m.translated_text}` : `Orig: ${m.original_text}`}
@@ -978,7 +988,8 @@ export default function ClientDashboard() {
                       onClick={() => openWhatsAppChat(replyLead.buyer_phone, replyTranslated)}
                       className="text-[11px] font-bold text-green-700 underline"
                     >
-                      Open in normal WhatsApp (wa.me) ↗
+                      <span className="sm:hidden">Open in WhatsApp ↗</span>
+                      <span className="hidden sm:inline">Open in WhatsApp (wa.me) ↗</span>
                     </button>
                   </div>
                 )}
@@ -1002,7 +1013,8 @@ export default function ClientDashboard() {
                     onClick={() => openWhatsAppChat(replyLead.buyer_phone, replyTranslated || replyText || leadMsg(replyLead))}
                     className="px-3.5 py-2.5 bg-green-600 text-white rounded-xl text-xs font-bold hover:bg-green-700"
                   >
-                    wa.me
+                    <span className="sm:hidden">WhatsApp</span>
+                    <span className="hidden sm:inline">wa.me</span>
                   </button>
                 </div>
               </form>
