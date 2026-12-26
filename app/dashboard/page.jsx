@@ -155,6 +155,21 @@ export default function ClientDashboard() {
     setLeads(data || []);
   }
 
+  async function handleQuickLanguageChange(newLang) {
+    setPreferredLanguage(newLang);
+    if (!client) return;
+    setClient((prev) => (prev ? { ...prev, preferred_language: newLang } : prev));
+    const { error } = await supabase
+      .from('clients')
+      .update({ preferred_language: newLang })
+      .eq('id', client.id);
+    if (error) {
+      setStatusMsg(`Error: ${error.message}`);
+    } else {
+      setStatusMsg(`Language updated: ${langLabel(newLang)}`);
+    }
+  }
+
   async function handleLogout() {
     await supabase.auth.signOut();
     window.location.href = '/login';
@@ -452,9 +467,19 @@ export default function ClientDashboard() {
                 <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${client?.plan_tier === 'pro' ? 'bg-emerald-100 text-emerald-800' : client?.plan_tier === 'basic' ? 'bg-blue-100 text-blue-800' : 'bg-amber-100 text-amber-800'}`}>
                   {activePlanLabel}
                 </span>
-                <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-50 text-indigo-700">
-                  🌐 {langLabel(preferredLanguage)}
-                </span>
+                <label className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                  <span>🌐</span>
+                  <select
+                    aria-label="My Preferred Language"
+                    value={preferredLanguage}
+                    onChange={(e) => handleQuickLanguageChange(e.target.value)}
+                    className="bg-transparent font-semibold text-indigo-700 focus:outline-none cursor-pointer"
+                  >
+                    {LANG_OPTIONS.map((opt) => (
+                      <option key={opt.code} value={opt.code}>{opt.label}</option>
+                    ))}
+                  </select>
+                </label>
               </div>
               <p className="text-xs text-slate-500 mt-0.5">{user.email}</p>
             </div>
@@ -477,6 +502,11 @@ export default function ClientDashboard() {
               API &amp; AI Settings
             </button>
           </div>
+          {statusMsg && (
+            <div className={`text-xs font-medium ${statusMsg.startsWith('Error:') ? 'text-red-600' : 'text-emerald-700'}`}>
+              {statusMsg}
+            </div>
+          )}
         </div>
 
         {/* New Year Offer Upgrade Strip (Trial / Basic only) */}
