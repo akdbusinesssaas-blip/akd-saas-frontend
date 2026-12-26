@@ -7,6 +7,25 @@ import UpgradeButton from '@/components/UpgradeButton';
 
 const UNIT_OPTIONS = ['kg', 'gm', 'mtr', 'pcs', 'box', 'ton', 'ltr', 'ft', 'roll', 'set', 'pkt'];
 
+const LANG_OPTIONS = [
+  { code: 'hi', label: 'Hindi (हिन्दी)' },
+  { code: 'hinglish', label: 'Hinglish' },
+  { code: 'en', label: 'English' },
+  { code: 'ta', label: 'Tamil (தமிழ்)' },
+  { code: 'te', label: 'Telugu (తెలుగు)' },
+  { code: 'kn', label: 'Kannada (ಕನ್ನಡ)' },
+  { code: 'ml', label: 'Malayalam (മലയാളം)' },
+  { code: 'mr', label: 'Marathi (मराठी)' },
+  { code: 'gu', label: 'Gujarati (ગુજરાતી)' },
+  { code: 'bn', label: 'Bengali (বাংলা)' },
+  { code: 'pa', label: 'Punjabi (ਪੰਜਾਬੀ)' },
+];
+
+function langLabel(code) {
+  const found = LANG_OPTIONS.find((l) => l.code === String(code || '').toLowerCase());
+  return found ? found.label.split(' ')[0] : (code ? String(code).toUpperCase() : 'Auto');
+}
+
 export default function ClientDashboard() {
   const [user, setUser] = useState(null);
   const [client, setClient] = useState(null);
@@ -21,6 +40,7 @@ export default function ClientDashboard() {
 
   const [companyName, setCompanyName] = useState('');
   const [aiContext, setAiContext] = useState('');
+  const [preferredLanguage, setPreferredLanguage] = useState('hi');
   const [imWebhookUrl, setImWebhookUrl] = useState('');
   const [bsWebhookToken, setBsWebhookToken] = useState('');
   const [bsWebhookUrl, setBsWebhookUrl] = useState('');
@@ -46,7 +66,17 @@ export default function ClientDashboard() {
   const [tiCreds, setTiCreds] = useState({ api_url: '', user_id: '', profile_id: '', api_key: '', is_enabled: false });
   const [waCreds, setWaCreds] = useState({ phone_number_id: '', access_token: '', template_name: 'enquiry_welcome_utility', is_enabled: false });
 
+  // 2-Way Bilingual Reply Modal State
+  const [replyLead, setReplyLead] = useState(null);
+  const [replyText, setReplyText] = useState('');
+  const [replyTargetLang, setReplyTargetLang] = useState('en');
+  const [replySending, setReplySending] = useState(false);
+  const [replyMsg, setReplyMsg] = useState('');
+  const [replyTranslated, setReplyTranslated] = useState('');
+  const [replyHistory, setReplyHistory] = useState([]);
+
   const backendUrl = process.env.NEXT_PUBLIC_BACKEND_URL || 'https://akd-saas-backend.onrender.com';
+  const metaWebhookUrl = `${backendUrl}/api/webhooks/whatsapp`;
 
   useEffect(() => { initDashboard(); }, []);
 
@@ -78,6 +108,7 @@ export default function ClientDashboard() {
       setClient(clientRow);
       setCompanyName(clientRow.company_name || '');
       setAiContext(clientRow.ai_business_context || '');
+      setPreferredLanguage(clientRow.preferred_language || 'hi');
       setCatalog(Array.isArray(clientRow.quotation_catalog) ? clientRow.quotation_catalog : []);
       const savedSup = clientRow.supplier_details || {};
       setSupplierDetails({
@@ -142,6 +173,76 @@ export default function ClientDashboard() {
     setQuoteBuyerEmail(lead.buyer_email || '');
     setQuoteActionMsg(`Loaded buyer from lead (${lead.product_name || 'Product'}) — अब Products check करके Quotation भेजें।`);
     setActiveTab('quotation');
+  }
+
+  async function openBilingualReplyModal(lead) {
+    setReplyLead(lead);
+    setReplyText('');
+    setReplyTargetLang(lead.buyer_lang || 'en');
+    setReplyMsg('');
+    setReplyTranslated('');
+    setReplyHistory([]);
+    if (!client?.id || !lead?.id) return;
+    try {
+      const { data } = await supabase
+        .from('message_logs')
+        .select('*')
+        .eq('client_id', client.id)
+        .eq('lead_id', lead.id)
+        .order('created_at', { ascending: true })
+        .limit(20);
+      setReplyHistory(data || []);
+    } catch {
+      setReplyHistory([]);
+    }
+  }
+
+  async function handleSendBilingualReply(e) {
+    e.preventDefault();
+    if (!replyLead || !replyText.trim()) return;
+    setReplySending(true);
+    setReplyMsg('');
+    setReplyTranslated('');
+    try {
+      const res = await fetch(`${backendUrl}/api/whatsapp/reply`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          clientId: client.id,
+          leadId: replyLead.id,
+          buyerPhone: replyLead.buyer_phone,
+          buyerLang: replyTargetLang || replyLead.buyer_lang || 'en',
+          sellerLang: preferredLanguage || 'hi',
+          replyText: replyText.trim(),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (data.translatedText || data.translated_text) {
+        setReplyTranslated(data.translatedText || data.translated_text);
+      }
+      if (!res.ok) {
+        throw new Error(data.error || 'Reply भेजने में समस्या आई। (Check Meta WhatsApp Cloud API settings)');
+      }
+      setReplyMsg(`✅ ${langLabel(replyTargetLang)} में translate होकर WhatsApp पर भेज दिया गया!`);
+      setReplyText('');
+      await Promise.all([
+        loadLeads(client.id),
+        (async () => {
+          const { data: logs } = await supabase
+            .from('message_logs')
+            .select('*')
+            .eq('client_id', client.id)
+            .eq('lead_id', replyLead.id)
+            .order('created_at', { ascending: true })
+            .limit(20);
+          setReplyHistory(logs || []);
+        })(),
+      ]);
+    } catch (err) {
+      setReplyMsg(`Error: ${err.message}`);
+    } finally {
+      setReplySending(false);
+    }
   }
 
   const parsedSpecs = newItem.specifications_text.split('\n').map((s) => s.trim()).filter(Boolean);
@@ -289,9 +390,14 @@ export default function ClientDashboard() {
     setSaving(true);
     setStatusMsg('');
     try {
-      await supabase.from('clients').update({ company_name: companyName, ai_business_context: aiContext }).eq('id', client.id);
+      await supabase.from('clients').update({
+        company_name: companyName,
+        ai_business_context: aiContext,
+        preferred_language: preferredLanguage,
+      }).eq('id', client.id);
       await supabase.from('integrations').upsert({ client_id: client.id, provider: 'tradeindia', is_enabled: tiCreds.is_enabled, credentials: { api_url: tiCreds.api_url, user_id: tiCreds.user_id, profile_id: tiCreds.profile_id, api_key: tiCreds.api_key } }, { onConflict: 'client_id,provider' });
       await supabase.from('integrations').upsert({ client_id: client.id, provider: 'whatsapp', is_enabled: waCreds.is_enabled, credentials: { phone_number_id: waCreds.phone_number_id, access_token: waCreds.access_token, template_name: waCreds.template_name } }, { onConflict: 'client_id,provider' });
+      setClient((prev) => (prev ? { ...prev, preferred_language: preferredLanguage } : prev));
       setStatusMsg('Settings सफलतापूर्वक सेव हो गईं!');
     } catch (err) {
       setStatusMsg(`Error: ${err.message}`);
@@ -320,7 +426,7 @@ export default function ClientDashboard() {
 
   const filteredLeads = leads.filter((l) => {
     const q = leadSearch.trim().toLowerCase();
-    const matchSearch = !q || (l.buyer_name || '').toLowerCase().includes(q) || (l.buyer_phone || '').toLowerCase().includes(q) || (l.product_name || '').toLowerCase().includes(q);
+    const matchSearch = !q || (l.buyer_name || '').toLowerCase().includes(q) || (l.buyer_phone || '').toLowerCase().includes(q) || (l.product_name || '').toLowerCase().includes(q) || (l.translated_message || '').toLowerCase().includes(q) || (l.original_message || '').toLowerCase().includes(q);
     const matchSource = sourceFilter === 'all' || (l.source || '').toUpperCase() === sourceFilter;
     return matchSearch && matchSource;
   });
@@ -339,6 +445,9 @@ export default function ClientDashboard() {
                 <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 truncate">{companyName || 'My Company'}</h1>
                 <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${client?.plan_tier === 'pro' ? 'bg-emerald-100 text-emerald-800' : client?.plan_tier === 'basic' ? 'bg-blue-100 text-blue-800' : 'bg-amber-100 text-amber-800'}`}>
                   {activePlanLabel}
+                </span>
+                <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-50 text-indigo-700">
+                  🌐 {langLabel(preferredLanguage)}
                 </span>
               </div>
               <p className="text-xs text-slate-500 mt-0.5">{user.email}</p>
@@ -408,7 +517,7 @@ export default function ClientDashboard() {
               <div className="flex flex-col sm:flex-row gap-2 flex-1">
                 <input
                   type="text"
-                  placeholder="Buyer नाम, मोबाइल या Product से खोजें..."
+                  placeholder="Buyer नाम, मोबाइल, Product या Message से खोजें..."
                   value={leadSearch}
                   onChange={(e) => setLeadSearch(e.target.value)}
                   className="flex-1 p-2.5 border border-slate-300 rounded-xl text-sm bg-white"
@@ -434,16 +543,41 @@ export default function ClientDashboard() {
               ) : (
                 filteredLeads.map((lead) => {
                   const phoneDigits = String(lead.buyer_phone || '').replace(/\D/g, '');
+                  const hasMsg = Boolean(lead.translated_message || lead.original_message);
                   return (
                     <div key={lead.id} className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-2.5">
                       <div className="flex items-start justify-between gap-2">
                         <div>
-                          <div className="font-bold text-slate-900">{lead.buyer_name || 'Buyer'}</div>
+                          <div className="font-bold text-slate-900 flex items-center gap-1.5 flex-wrap">
+                            <span>{lead.buyer_name || 'Buyer'}</span>
+                            {lead.buyer_lang && (
+                              <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 text-[10px] font-bold">
+                                🌐 {langLabel(lead.buyer_lang)}
+                              </span>
+                            )}
+                          </div>
                           <div className="text-xs text-slate-500">{lead.buyer_phone || lead.buyer_email || 'No contact'}</div>
                         </div>
                         <span className="px-2 py-0.5 rounded bg-blue-50 text-blue-700 text-[10px] font-bold uppercase">{lead.source}</span>
                       </div>
                       <div className="text-sm font-medium text-slate-800">{lead.product_name || '-'}</div>
+
+                      {/* Bilingual Message Preview */}
+                      {hasMsg && (
+                        <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1 text-xs">
+                          {lead.translated_message && (
+                            <div className="text-slate-900">
+                              <span className="font-semibold text-indigo-700">{langLabel(preferredLanguage)}:</span> {lead.translated_message}
+                            </div>
+                          )}
+                          {lead.original_message && lead.original_message !== lead.translated_message && (
+                            <div className="text-slate-500">
+                              <span className="font-semibold">Original ({langLabel(lead.buyer_lang)}):</span> {lead.original_message}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
                       <div className="flex items-center justify-between text-[11px] text-slate-500">
                         {lead.reply_status === 'sent' ? (
                           <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-semibold">Auto-Reply Sent</span>
@@ -456,7 +590,10 @@ export default function ClientDashboard() {
                         )}
                         <span>{new Date(lead.created_at).toLocaleString('en-IN')}</span>
                       </div>
-                      <div className="grid grid-cols-3 gap-2 pt-1">
+                      <div className="grid grid-cols-2 gap-2 pt-1">
+                        <button type="button" onClick={() => openBilingualReplyModal(lead)} className="py-2 bg-indigo-600 text-white rounded-lg text-xs font-semibold hover:bg-indigo-700">
+                          🌐 AI Reply
+                        </button>
                         <button type="button" onClick={() => openWhatsAppChat(lead.buyer_phone, leadMsg(lead))} className="py-2 bg-green-600 text-white rounded-lg text-xs font-semibold">WhatsApp</button>
                         <a href={phoneDigits ? `tel:${phoneDigits}` : undefined} className="py-2 text-center bg-slate-900 text-white rounded-lg text-xs font-semibold">Call</a>
                         <button type="button" onClick={() => prefillQuoteFromLead(lead)} className="py-2 bg-blue-600 text-white rounded-lg text-xs font-semibold">Quote</button>
@@ -473,7 +610,7 @@ export default function ClientDashboard() {
                 <thead className="bg-slate-50 text-slate-600 border-b">
                   <tr>
                     <th className="p-3">Buyer</th>
-                    <th className="p-3">Product</th>
+                    <th className="p-3">Product &amp; Message</th>
                     <th className="p-3">Source</th>
                     <th className="p-3">Auto-Reply</th>
                     <th className="p-3">Actions</th>
@@ -487,12 +624,31 @@ export default function ClientDashboard() {
                     filteredLeads.map((lead) => {
                       const phoneDigits = String(lead.buyer_phone || '').replace(/\D/g, '');
                       return (
-                        <tr key={lead.id} className="hover:bg-slate-50">
+                        <tr key={lead.id} className="hover:bg-slate-50 align-top">
                           <td className="p-3">
-                            <div className="font-semibold text-slate-900">{lead.buyer_name || 'Buyer'}</div>
+                            <div className="font-semibold text-slate-900 flex items-center gap-1.5 flex-wrap">
+                              <span>{lead.buyer_name || 'Buyer'}</span>
+                              {lead.buyer_lang && (
+                                <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 text-[10px] font-bold">
+                                  🌐 {langLabel(lead.buyer_lang)}
+                                </span>
+                              )}
+                            </div>
                             <div className="text-xs text-slate-500">{lead.buyer_phone || lead.buyer_email}</div>
                           </td>
-                          <td className="p-3">{lead.product_name || '-'}</td>
+                          <td className="p-3 max-w-xs">
+                            <div className="font-medium text-slate-900">{lead.product_name || '-'}</div>
+                            {lead.translated_message && (
+                              <div className="text-xs text-slate-700 mt-1">
+                                <span className="font-semibold text-indigo-700">{langLabel(preferredLanguage)}:</span> {lead.translated_message}
+                              </div>
+                            )}
+                            {lead.original_message && lead.original_message !== lead.translated_message && (
+                              <div className="text-[11px] text-slate-500 mt-0.5">
+                                <span className="font-semibold">Original:</span> {lead.original_message}
+                              </div>
+                            )}
+                          </td>
                           <td className="p-3"><span className="px-2 py-0.5 rounded bg-blue-50 text-blue-700 text-[11px] font-bold uppercase">{lead.source}</span></td>
                           <td className="p-3">
                             {lead.reply_status === 'sent' ? (
@@ -506,7 +662,8 @@ export default function ClientDashboard() {
                             )}
                           </td>
                           <td className="p-3">
-                            <div className="flex items-center gap-1.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <button type="button" onClick={() => openBilingualReplyModal(lead)} className="px-2.5 py-1 bg-indigo-600 text-white rounded-md text-xs font-semibold hover:bg-indigo-700">AI Reply</button>
                               <button type="button" onClick={() => openWhatsAppChat(lead.buyer_phone, leadMsg(lead))} className="px-2.5 py-1 bg-green-600 text-white rounded-md text-xs font-semibold hover:bg-green-700">WhatsApp</button>
                               {phoneDigits && <a href={`tel:${phoneDigits}`} className="px-2.5 py-1 bg-slate-900 text-white rounded-md text-xs font-semibold hover:bg-slate-800">Call</a>}
                               <button type="button" onClick={() => prefillQuoteFromLead(lead)} className="px-2.5 py-1 bg-blue-600 text-white rounded-md text-xs font-semibold hover:bg-blue-700">Quote</button>
@@ -685,11 +842,36 @@ export default function ClientDashboard() {
               </div>
             </div>
 
-            <div className="p-4 bg-white border border-slate-200 rounded-xl space-y-3 shadow-sm">
-              <div className="flex items-center justify-between">
-                <h3 className="font-semibold">3. Meta WhatsApp Cloud API</h3>
-                <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={waCreds.is_enabled} onChange={(e) => setWaCreds({ ...waCreds, is_enabled: e.target.checked })} /> Enable Auto-Reply</label>
+            <div className="p-4 bg-white border-2 border-indigo-200 rounded-xl space-y-3 shadow-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="font-semibold text-indigo-950">3. Meta WhatsApp Cloud API &amp; Auto-Translation</h3>
+                  <p className="text-[11px] text-slate-600">Buyer normal WhatsApp पर किसी भी भाषा में भेजेगा — आपको आपकी चुनी भाषा में दिखेगा।</p>
+                </div>
+                <label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" checked={waCreds.is_enabled} onChange={(e) => setWaCreds({ ...waCreds, is_enabled: e.target.checked })} /> Enable Auto-Reply</label>
               </div>
+
+              <div className="p-3 rounded-xl bg-indigo-50/70 border border-indigo-100 space-y-1.5">
+                <label className="text-xs font-semibold text-indigo-900 block">My Preferred Language (Seller की भाषा)</label>
+                <select
+                  value={preferredLanguage}
+                  onChange={(e) => setPreferredLanguage(e.target.value)}
+                  className="w-full sm:w-64 p-2 border border-indigo-200 rounded-lg text-sm bg-white font-medium"
+                >
+                  {LANG_OPTIONS.map((opt) => (
+                    <option key={opt.code} value={opt.code}>{opt.label}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-[11px] font-semibold text-slate-700">Meta Webhook Callback URL</label>
+                <div className="flex gap-2">
+                  <input type="text" readOnly value={metaWebhookUrl} className="w-full p-2 text-xs bg-slate-50 border rounded-lg font-mono" />
+                  <button type="button" onClick={() => navigator.clipboard.writeText(metaWebhookUrl)} className="px-3 py-2 bg-indigo-700 text-white text-xs font-semibold rounded-lg shrink-0">Copy</button>
+                </div>
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <input type="text" placeholder="Phone Number ID" value={waCreds.phone_number_id} onChange={(e) => setWaCreds({ ...waCreds, phone_number_id: e.target.value })} className="p-2 border rounded-lg text-sm" />
                 <input type="password" placeholder="Permanent Access Token" value={waCreds.access_token} onChange={(e) => setWaCreds({ ...waCreds, access_token: e.target.value })} className="p-2 border rounded-lg text-sm" />
@@ -708,6 +890,124 @@ export default function ClientDashboard() {
               {statusMsg && <span className="text-sm text-emerald-700 font-medium">{statusMsg}</span>}
             </div>
           </form>
+        )}
+
+        {/* ================= 2-WAY BILINGUAL REPLY MODAL ================= */}
+        {replyLead && (
+          <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-3">
+            <div className="bg-white w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-2xl p-4 sm:p-5 space-y-4 shadow-2xl">
+              <div className="flex items-start justify-between gap-2 border-b pb-3">
+                <div>
+                  <h2 className="text-base font-bold text-slate-900">
+                    🌐 2-Way AI WhatsApp Reply — {replyLead.buyer_name || 'Buyer'}
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    {replyLead.buyer_phone || 'No phone'} · Product: {replyLead.product_name || '-'}
+                  </p>
+                </div>
+                <button onClick={() => setReplyLead(null)} className="px-2.5 py-1 bg-slate-100 rounded-lg text-xs font-semibold">Close</button>
+              </div>
+
+              {/* Latest Buyer Message */}
+              {(replyLead.translated_message || replyLead.original_message) && (
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1 text-xs">
+                  {replyLead.translated_message && (
+                    <div><strong className="text-indigo-700">Buyer ({langLabel(preferredLanguage)}):</strong> {replyLead.translated_message}</div>
+                  )}
+                  {replyLead.original_message && replyLead.original_message !== replyLead.translated_message && (
+                    <div className="text-slate-500"><strong>Original ({langLabel(replyLead.buyer_lang)}):</strong> {replyLead.original_message}</div>
+                  )}
+                </div>
+              )}
+
+              {/* Message History */}
+              {replyHistory.length > 0 && (
+                <div className="max-h-44 overflow-y-auto space-y-2 p-2.5 rounded-xl bg-slate-50 border border-slate-100">
+                  {replyHistory.map((m) => {
+                    const isOut = m.direction === 'outbound';
+                    return (
+                      <div key={m.id} className={`p-2 rounded-lg text-xs ${isOut ? 'bg-indigo-600 text-white ml-6' : 'bg-white border border-slate-200 mr-6'}`}>
+                        <div className="font-semibold text-[10px] opacity-80 mb-0.5">
+                          {isOut ? `You (${langLabel(preferredLanguage)} → ${langLabel(m.buyer_lang)})` : `Buyer (${langLabel(m.buyer_lang)})`}
+                        </div>
+                        <div>{isOut ? (m.original_text || m.message_text) : (m.translated_text || m.original_text || m.message_text)}</div>
+                        {m.translated_text && m.original_text && m.translated_text !== m.original_text && (
+                          <div className="text-[10px] opacity-80 mt-0.5">
+                            {isOut ? `Sent: ${m.translated_text}` : `Orig: ${m.original_text}`}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Reply Form */}
+              <form onSubmit={handleSendBilingualReply} className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-medium text-slate-700">Your Language: <strong>{langLabel(preferredLanguage)}</strong></span>
+                  <label className="flex items-center gap-1.5">
+                    <span className="text-slate-600">Send in:</span>
+                    <select
+                      value={replyTargetLang}
+                      onChange={(e) => setReplyTargetLang(e.target.value)}
+                      className="p-1.5 border rounded-lg text-xs bg-white font-semibold"
+                    >
+                      {LANG_OPTIONS.map((opt) => (
+                        <option key={opt.code} value={opt.code}>{opt.label}</option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+
+                <textarea
+                  rows={3}
+                  required
+                  placeholder={`${langLabel(preferredLanguage)} में अपना जवाब लिखें — AI उसे ${langLabel(replyTargetLang)} में translate करके WhatsApp पर भेज देगा...`}
+                  value={replyText}
+                  onChange={(e) => setReplyText(e.target.value)}
+                  className="w-full p-2.5 border border-slate-300 rounded-xl text-sm"
+                />
+
+                {replyTranslated && (
+                  <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 space-y-1">
+                    <div className="font-semibold">Translated ({langLabel(replyTargetLang)}):</div>
+                    <div>{replyTranslated}</div>
+                    <button
+                      type="button"
+                      onClick={() => openWhatsAppChat(replyLead.buyer_phone, replyTranslated)}
+                      className="text-[11px] font-bold text-green-700 underline"
+                    >
+                      Open in normal WhatsApp (wa.me) ↗
+                    </button>
+                  </div>
+                )}
+
+                {replyMsg && (
+                  <div className={`text-xs font-medium ${replyMsg.startsWith('Error:') ? 'text-red-600' : 'text-emerald-700'}`}>
+                    {replyMsg}
+                  </div>
+                )}
+
+                <div className="flex items-center gap-2 pt-1">
+                  <button
+                    type="submit"
+                    disabled={replySending || !replyText.trim()}
+                    className="flex-1 py-2.5 bg-indigo-600 text-white rounded-xl text-xs font-bold hover:bg-indigo-700 disabled:opacity-50"
+                  >
+                    {replySending ? 'Translating & Sending...' : `Translate & Send (${langLabel(replyTargetLang)})`}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openWhatsAppChat(replyLead.buyer_phone, replyTranslated || replyText || leadMsg(replyLead))}
+                    className="px-3.5 py-2.5 bg-green-600 text-white rounded-xl text-xs font-bold hover:bg-green-700"
+                  >
+                    wa.me
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
         )}
 
         {/* Plans Modal (New Year 2027 Offer) */}
