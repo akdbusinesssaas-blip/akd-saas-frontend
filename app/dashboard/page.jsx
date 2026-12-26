@@ -50,6 +50,7 @@ const [catalog, setCatalog] = useState([]);
 const [newItem, setNewItem] = useState({ product_name: '', specifications_text: '', price: '', gst_rate: '', unit: 'kg' });
 const [savingCatalog, setSavingCatalog] = useState(false);
 const [catalogMsg, setCatalogMsg] = useState('');
+const [aiSpecsLoading, setAiSpecsLoading] = useState(false);
 const [supplierDetails, setSupplierDetails] = useState({ contact_person: '', gst: '', phone: '', email: '', address: '' });
 const [savingSupplier, setSavingSupplier] = useState(false);
 const [supplierMsg, setSupplierMsg] = useState('');
@@ -272,6 +273,36 @@ const { error } = await supabase.from('clients').update({ supplier_details: supp
 setSavingSupplier(false);
 setSupplierMsg(error ? `Error: ${error.message}` : 'Supplier Details सेव हो गईं!');
 }
+async function handleAiFillSpecs() {
+if (!newItem.product_name.trim()) { setCatalogMsg('कृपया पहले Product Name लिखें, फिर AI Auto-Fill दबाएं।'); return; }
+setAiSpecsLoading(true);
+setCatalogMsg('');
+try {
+const res = await fetch(`${backendUrl}/api/ai/generate-specs`, {
+method: 'POST',
+headers: { 'Content-Type': 'application/json' },
+body: JSON.stringify({
+productName: newItem.product_name.trim(),
+unit: newItem.unit,
+hint: newItem.specifications_text.trim(),
+}),
+});
+const data = await res.json().catch(() => ({}));
+if (!res.ok || !Array.isArray(data.specifications)) {
+throw new Error(data.error || 'AI Specifications generate नहीं हो सकीं।');
+}
+setNewItem((prev) => ({
+...prev,
+specifications_text: data.specifications.join('\n'),
+gst_rate: prev.gst_rate === '' || prev.gst_rate == null ? String(data.suggested_gst_rate ?? 18) : prev.gst_rate,
+}));
+setCatalogMsg(`✨ AI ने ${data.specifications.length} Specifications भर दीं! Check/edit करके "+ Add & Save Product" दबाएं।`);
+} catch (err) {
+setCatalogMsg(`Error: ${err.message}`);
+} finally {
+setAiSpecsLoading(false);
+}
+}
 async function handleAddCatalogItem() {
 if (!newItem.product_name.trim() || newItem.price === '') { setCatalogMsg('कृपया Product Name और Base Price भरें।'); return; }
 if (catalog.length >= 1000) { setCatalogMsg('अधिकतम 1000 Products ही जोड़ सकते हैं।'); return; }
@@ -324,11 +355,9 @@ return { ...item, qty, quantity: qty, gst_rate: gstRate, baseTotal, gstAmount, l
 const summaryBase = selectedItems.reduce((s, i) => s + i.baseTotal, 0);
 const summaryGst = selectedItems.reduce((s, i) => s + i.gstAmount, 0);
 const summaryGrand = selectedItems.reduce((s, i) => s + i.lineTotal, 0);
-function handleSendQuotationWhatsApp() {
-if (selectedItems.length === 0) { setQuoteActionMsg('कृपया कम से कम 1 Product सेलेक्ट (Check) करें।'); return; }
-if (!quoteBuyerPhone.trim()) { setQuoteActionMsg('कृपया Buyer का Contact Number भरें।'); return; }
+function buildQuotationWhatsAppText(pdfUrl = '') {
 const lines = selectedItems.map((i, idx) => `${idx + 1}. ${i.product_name} | Qty: ${i.qty} ${i.unit} | Rate: Rs.${Number(i.price || 0).toFixed(2)} + ${i.gst_rate}% GST = Rs.${i.lineTotal.toFixed(2)}`);
-const msg = [
+return [
 `Namaste ${quoteBuyerName.trim() || 'Sir/Madam'},`,
 `Official Quotation from *${companyName || 'Our Company'}*`,
 quoteBuyerCompany.trim() ? `Buyer: ${quoteBuyerCompany.trim()}` : '',
@@ -336,11 +365,78 @@ quoteBuyerCompany.trim() ? `Buyer: ${quoteBuyerCompany.trim()}` : '',
 `Base Total: Rs.${summaryBase.toFixed(2)}`,
 `Total GST: Rs.${summaryGst.toFixed(2)}`,
 `*Grand Total (Incl. GST): Rs.${summaryGrand.toFixed(2)}*`, '',
+pdfUrl ? `📄 *Download Quotation PDF:* ${pdfUrl}` : '',
 'Note: Loading / Forwarding / Transportation charges extra as actual.',
 supplierDetails.phone ? `Contact: ${supplierDetails.phone}` : '',
 ].filter((l) => l !== '').join('\n');
-openWhatsAppChat(quoteBuyerPhone.trim(), msg);
-setQuoteActionMsg('WhatsApp chat खुल रहा है!');
+}
+async function handleSendQuotationWhatsApp() {
+if (selectedItems.length === 0) { setQuoteActionMsg('कृपया कम से कम 1 Product सेलेक्ट (Check) करें।'); return; }
+if (!quoteBuyerPhone.trim()) { setQuoteActionMsg('कृपया Buyer का Contact Number भरें।'); return; }
+setQuoteBusy(true);
+setQuoteActionMsg('PDF link तैयार हो रहा है...');
+let pdfUrl = '';
+try {
+const res = await fetch(`${backendUrl}/api/quotation/generate`, {
+method: 'POST',
+headers: { 'Content-Type': 'application/json' },
+body: JSON.stringify({
+clientId: client.id, supplier: supplierDetails,
+buyerCompany: quoteBuyerCompany.trim(), buyerName: quoteBuyerName.trim() || 'Valued Buyer',
+buyerGst: quoteBuyerGst.trim(), buyerPhone: quoteBuyerPhone.trim(),
+buyerEmail: quoteBuyerEmail.trim(), supplierEmail: supplierDetails.email.trim(),
+sendEmail: false, mode: 'pdf_link', items: selectedItems,
+}),
+});
+if (res.ok) {
+const d = await res.json();
+pdfUrl = d?.pdfUrl || '';
+}
+} catch (_e) { /* continue with text message */ }
+finally { setQuoteBusy(false); }
+openWhatsAppChat(quoteBuyerPhone.trim(), buildQuotationWhatsAppText(pdfUrl));
+setQuoteActionMsg(pdfUrl ? 'WhatsApp chat खुल रहा है (PDF link के साथ)!' : 'WhatsApp chat खुल रहा है!');
+}
+async function handleSharePdfWhatsApp() {
+if (selectedItems.length === 0) { setQuoteActionMsg('कृपया कम से कम 1 Product सेलेक्ट (Check) करें।'); return; }
+setQuoteBusy(true);
+setQuoteActionMsg('PDF तैयार हो रहा है...');
+try {
+const res = await fetch(`${backendUrl}/api/quotation/generate`, {
+method: 'POST',
+headers: { 'Content-Type': 'application/json' },
+body: JSON.stringify({
+clientId: client.id, supplier: supplierDetails,
+buyerCompany: quoteBuyerCompany.trim(), buyerName: quoteBuyerName.trim() || 'Valued Buyer',
+buyerGst: quoteBuyerGst.trim(), buyerPhone: quoteBuyerPhone.trim(),
+buyerEmail: quoteBuyerEmail.trim(), supplierEmail: supplierDetails.email.trim(),
+sendEmail: false, mode: 'pdf', items: selectedItems,
+}),
+});
+if (!res.ok) throw new Error('Quotation PDF नहीं बन पाया');
+const blob = await res.blob();
+const filename = `Quotation-${(companyName || 'BS_Sangnex').replace(/\s+/g, '_')}.pdf`;
+const pdfFile = new File([blob], filename, { type: 'application/pdf' });
+if (navigator.canShare && navigator.canShare({ files: [pdfFile] })) {
+await navigator.share({
+title: filename,
+text: appendBrandFooter(buildQuotationWhatsAppText('')),
+files: [pdfFile],
+});
+setQuoteActionMsg('PDF WhatsApp share sheet में खुल गया!');
+} else {
+const url = window.URL.createObjectURL(blob);
+const a = document.createElement('a');
+a.href = url; a.download = filename;
+document.body.appendChild(a); a.click(); a.remove();
+window.URL.revokeObjectURL(url);
+setQuoteActionMsg('Browser file-share support नहीं करता — PDF डाउनलोड हो गया, इसे WhatsApp में attach करें!');
+}
+} catch (err) {
+if (err?.name !== 'AbortError') setQuoteActionMsg(`Error: ${err.message}`);
+} finally {
+setQuoteBusy(false);
+}
 }
 async function handleGenerateQuotation(sendEmail) {
 if (selectedItems.length === 0) { setQuoteActionMsg('कृपया कम से कम 1 Product सेलेक्ट (Check) करें।'); return; }
@@ -711,7 +807,12 @@ setSupplierDetails={setSupplierDetails}
 <div>
 <div className="flex justify-between items-center mb-1">
 <label className="text-xs font-medium text-slate-600">Specifications (हर नई लाइन में 1 Specification)</label>
+<div className="flex items-center gap-2">
+<button type="button" disabled={aiSpecsLoading || !newItem.product_name.trim()} onClick={handleAiFillSpecs} className="px-2.5 py-1 bg-indigo-600 text-white text-[11px] font-semibold rounded-md hover:bg-indigo-700 disabled:opacity-50">
+{aiSpecsLoading ? 'Generating...' : '✨ AI Auto-Fill Specs'}
+</button>
 <span className={`text-xs font-semibold ${parsedSpecs.length > 50 ? 'text-red-600' : 'text-slate-500'}`}>{parsedSpecs.length}/50 Specs</span>
+</div>
 </div>
 <textarea rows={3} placeholder={'उदाहरण:\nSize: 12x10x8 inch\nPly: 5-Ply'} value={newItem.specifications_text} onChange={(e) => setNewItem({ ...newItem, specifications_text: e.target.value })} className="w-full p-2.5 border rounded-lg text-sm" />
 </div>
@@ -781,7 +882,8 @@ return (
 <div className="flex flex-wrap items-center gap-3">
 <button type="button" disabled={quoteBusy || selectedItems.length === 0} onClick={() => handleGenerateQuotation(false)} className="px-4 py-2 bg-slate-900 text-white text-xs font-semibold rounded-lg disabled:opacity-50">{quoteBusy ? 'Please wait...' : 'Download PDF Quotation'}</button>
 <button type="button" disabled={quoteBusy || selectedItems.length === 0} onClick={() => handleGenerateQuotation(true)} className="px-4 py-2 bg-emerald-600 text-white text-xs font-semibold rounded-lg disabled:opacity-50">{quoteBusy ? 'Sending...' : 'Send Email (Buyer + Supplier)'}</button>
-<button type="button" disabled={selectedItems.length === 0} onClick={handleSendQuotationWhatsApp} className="px-4 py-2 bg-green-600 text-white text-xs font-semibold rounded-lg hover:bg-green-700 disabled:opacity-50">Send on WhatsApp</button>
+<button type="button" disabled={quoteBusy || selectedItems.length === 0} onClick={handleSendQuotationWhatsApp} className="px-4 py-2 bg-green-600 text-white text-xs font-semibold rounded-lg hover:bg-green-700 disabled:opacity-50">WhatsApp (Text + PDF Link)</button>
+<button type="button" disabled={quoteBusy || selectedItems.length === 0} onClick={handleSharePdfWhatsApp} className="px-4 py-2 bg-teal-600 text-white text-xs font-semibold rounded-lg hover:bg-teal-700 disabled:opacity-50">Share PDF File ↗</button>
 {quoteActionMsg && <span className="text-xs font-medium text-blue-700">{quoteActionMsg}</span>}
 </div>
 </div>
