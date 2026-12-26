@@ -373,4 +373,120 @@ export default function SuperAdminPage() {
                   </td>
                   <td className="p-3">
                     <div className="flex items-center gap-1.5 flex-wrap">
-                      <button onClick={() => updateClient(c.id,
+                      <button onClick={() => updateClient(c.id, { is_active: !c.is_active })} className={`px-2.5 py-1 rounded-full text-xs font-semibold ${c.is_active ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200' : 'bg-red-100 text-red-800 hover:bg-red-200'}`}>
+                        {c.is_active ? 'Active' : 'Paused'}
+                      </button>
+                      {waUrl && (
+                        <a href={waUrl} target="_blank" rel="noopener noreferrer" className="px-2.5 py-1 rounded-full bg-green-600 text-white text-xs font-semibold hover:bg-green-700">
+                          WA
+                        </a>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+
+      {selectedClient && editForm && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl p-5 space-y-4">
+            <div className="flex items-center justify-between border-b pb-3 gap-2">
+              <div>
+                <h2 className="text-lg font-bold text-gray-900">{selectedClient.company_name}</h2>
+                <p className="text-xs text-gray-500">{selectedClient.email}</p>
+              </div>
+              <div className="flex items-center gap-2">
+                {buildWhatsappUrl(selectedClient) && (
+                  <a href={buildWhatsappUrl(selectedClient)} target="_blank" rel="noopener noreferrer" className="px-3 py-1 text-xs font-semibold bg-green-600 text-white rounded-lg">
+                    WhatsApp Offer
+                  </a>
+                )}
+                <button type="button" onClick={() => setSelectedClient(null)} className="px-3 py-1 text-sm bg-gray-100 rounded-lg">Close</button>
+              </div>
+            </div>
+
+            <form onSubmit={handleSaveClientEdit} className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-gray-600 mb-1">Company Name</label>
+                  <input type="text" required value={editForm.company_name} onChange={(e) => setEditForm({ ...editForm, company_name: e.target.value })} className="w-full p-2.5 border rounded-lg text-sm" />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-gray-600 mb-1">Owner Name</label>
+                  <input type="text" value={editForm.owner_name} onChange={(e) => setEditForm({ ...editForm, owner_name: e.target.value })} className="w-full p-2.5 border rounded-lg text-sm" />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-gray-600 mb-1">Mobile / Phone</label>
+                  <input type="text" value={editForm.phone} onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })} className="w-full p-2.5 border rounded-lg text-sm" />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-gray-600 mb-1">Website</label>
+                  <input type="text" value={editForm.website} onChange={(e) => setEditForm({ ...editForm, website: e.target.value })} className="w-full p-2.5 border rounded-lg text-sm" />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-gray-600 mb-1">AI Product Info</label>
+                <textarea rows={3} value={editForm.ai_business_context} onChange={(e) => setEditForm({ ...editForm, ai_business_context: e.target.value })} className="w-full p-2.5 border rounded-lg text-sm" />
+              </div>
+
+              <div className="p-3 bg-blue-50/60 border rounded-xl space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-gray-800">WhatsApp Permanent Token &amp; API</span>
+                  <label className="flex items-center gap-1.5 text-xs font-medium">
+                    <input type="checkbox" checked={editForm.wa_enabled} onChange={(e) => setEditForm({ ...editForm, wa_enabled: e.target.checked })} />
+                    Auto-Reply Enabled
+                  </label>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <input type="text" placeholder="Phone Number ID" value={editForm.wa_phone_id} onChange={(e) => setEditForm({ ...editForm, wa_phone_id: e.target.value })} className="p-2 border rounded-lg text-xs bg-white" />
+                  <input type="text" placeholder="Template Name" value={editForm.wa_template} onChange={(e) => setEditForm({ ...editForm, wa_template: e.target.value })} className="p-2 border rounded-lg text-xs bg-white" />
+                </div>
+                <div className="flex gap-2">
+                  <input type={showToken ? 'text' : 'password'} placeholder="Permanent Access Token" value={editForm.wa_token} onChange={(e) => setEditForm({ ...editForm, wa_token: e.target.value })} className="flex-1 p-2 border rounded-lg text-xs bg-white" />
+                  <button type="button" onClick={() => setShowToken(!showToken)} className="px-3 py-1.5 border bg-white rounded-lg text-xs">{showToken ? 'Hide' : 'Show'}</button>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between pt-2">
+                <div className="flex items-center gap-3">
+                  <select value={editForm.plan_tier} onChange={(e) => setEditForm({ ...editForm, plan_tier: e.target.value })} className="p-2 border rounded-lg text-xs font-medium">
+                    <option value="trial">Trial (1)</option>
+                    <option value="basic">Basic (1)</option>
+                    <option value="pro">Pro (5)</option>
+                  </select>
+                  <label className="flex items-center gap-1.5 text-xs font-medium">
+                    <input type="checkbox" checked={editForm.is_active} onChange={(e) => setEditForm({ ...editForm, is_active: e.target.checked })} />
+                    Active
+                  </label>
+                </div>
+                <button type="submit" disabled={savingClient} className="px-5 py-2 bg-blue-600 text-white text-sm font-semibold rounded-xl hover:bg-blue-700 disabled:opacity-50">
+                  {savingClient ? 'Saving...' : 'Save Changes'}
+                </button>
+              </div>
+            </form>
+
+            <div className="border-t pt-3 space-y-2">
+              <h3 className="text-xs font-bold text-gray-700">हाल की Enquiries ({selectedClient.recent_leads?.length || 0})</h3>
+              <div className="max-h-40 overflow-y-auto space-y-1.5">
+                {(selectedClient.recent_leads || []).length === 0 ? (
+                  <p className="text-xs text-gray-400">कोई Enquiry नहीं मिली।</p>
+                ) : (
+                  selectedClient.recent_leads.map((l) => (
+                    <div key={l.id} className="p-2 bg-gray-50 rounded-lg text-xs flex justify-between gap-2">
+                      <div><span className="font-semibold">{l.buyer_name || 'Buyer'}</span> ({l.buyer_phone}) — {l.product_name}</div>
+                      <span className={l.reply_status === 'sent' ? 'text-emerald-600 font-semibold' : 'text-red-600 font-semibold'}>{l.reply_status}</span>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
