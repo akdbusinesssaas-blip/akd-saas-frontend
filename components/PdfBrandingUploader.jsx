@@ -5,9 +5,108 @@ import { supabase } from '@/lib/supabase';
 
 const MODE_OPTIONS = [
   { value: 'default', label: 'Default Navy Header + Logo' },
-  { value: 'header_banner', label: 'Custom Header Banner (Top Image)' },
+  { value: 'header_banner', label: 'Custom Header Banner (Full Width)' },
   { value: 'full_page', label: 'Full A4 Letterhead Background' },
 ];
+
+const MAX_BYTES = 2 * 1024 * 1024;
+
+function formatKB(bytes) {
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
+function loadImage(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      resolve(img);
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error('Image read nahi ho payi.'));
+    };
+    img.src = url;
+  });
+}
+
+function canvasToBlob(canvas, type, quality) {
+  return new Promise((resolve) => {
+    canvas.toBlob((blob) => resolve(blob), type, quality);
+  });
+}
+
+// Crisp A4-ready client-side compression (never stretches aspect ratio, accepts any MB input)
+async function compressImageSmart(file, field) {
+  const img = await loadImage(file);
+  const isPng = file.type === 'image/png';
+  const keepTransparency = isPng && (field === 'logo_url' || field === 'signature_url');
+
+  const maxW = field === 'letterhead_url' ? 2200 : field === 'logo_url' ? 1000 : 900;
+  const maxH = field === 'letterhead_url' ? 3100 : field === 'logo_url' ? 1000 : 450;
+
+  let width = img.naturalWidth || img.width;
+  let height = img.naturalHeight || img.height;
+  const ratio = Math.min(1, maxW / width, maxH / height);
+  width = Math.max(1, Math.round(width * ratio));
+  height = Math.max(1, Math.round(height * ratio));
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+
+  // For JPEG output (or letterhead), fill white background so transparent PNGs don't turn black
+  if (!keepTransparency) {
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, width, height);
+  }
+  ctx.drawImage(img, 0, 0, width, height);
+
+  if (keepTransparency) {
+    const pngBlob = await canvasToBlob(canvas, 'image/png');
+    if (pngBlob && pngBlob.size <= MAX_BYTES) {
+      return { blob: pngBlob, ext: 'png', contentType: 'image/png' };
+    }
+    // Fallback to white-bg high-quality JPEG if transparent PNG still exceeds 2 MB
+    const bgCanvas = document.createElement('canvas');
+    bgCanvas.width = width;
+    bgCanvas.height = height;
+    const bgCtx = bgCanvas.getContext('2d');
+    bgCtx.fillStyle = '#ffffff';
+    bgCtx.fillRect(0, 0, width, height);
+    bgCtx.drawImage(img, 0, 0, width, height);
+    for (const q of [0.9, 0.84, 0.78, 0.72, 0.65]) {
+      const jpgBlob = await canvasToBlob(bgCanvas, 'image/jpeg', q);
+      if (jpgBlob && jpgBlob.size <= MAX_BYTES) {
+        return { blob: jpgBlob, ext: 'jpg', contentType: 'image/jpeg' };
+      }
+    }
+    const lastBlob = await canvasToBlob(bgCanvas, 'image/jpeg', 0.6);
+    return { blob: lastBlob, ext: 'jpg', contentType: 'image/jpeg' };
+  }
+
+  for (const q of [0.9, 0.85, 0.8, 0.75, 0.68, 0.6]) {
+    const jpgBlob = await canvasToBlob(canvas, 'image/jpeg', q);
+    if (jpgBlob && jpgBlob.size <= MAX_BYTES) {
+      return { blob: jpgBlob, ext: 'jpg', contentType: 'image/jpeg' };
+    }
+  }
+  // Last safety resize if an ultra-huge image still exceeds 2 MB
+  const smallCanvas = document.createElement('canvas');
+  smallCanvas.width = Math.max(1, Math.round(width * 0.75));
+  smallCanvas.height = Math.max(1, Math.round(height * 0.75));
+  const sCtx = smallCanvas.getContext('2d');
+  sCtx.fillStyle = '#ffffff';
+  sCtx.fillRect(0, 0, smallCanvas.width, smallCanvas.height);
+  sCtx.drawImage(canvas, 0, 0, smallCanvas.width, smallCanvas.height);
+  const finalBlob = await canvasToBlob(smallCanvas, 'image/jpeg', 0.78);
+  return { blob: finalBlob, ext: 'jpg', contentType: 'image/jpeg' };
+}
 
 export default function PdfBrandingUploader({ client, supplierDetails, setSupplierDetails, onSaved }) {
   const [uploadingField, setUploadingField] = useState('');
@@ -42,28 +141,25 @@ export default function PdfBrandingUploader({ client, supplierDetails, setSuppli
 
   async function handleUpload(field, file) {
     if (!file) return;
-    const validTypes = ['image/png', 'image/jpeg', 'image/jpg'];
-    if (!validTypes.includes(file.type)) {
+    if (!file.type.startsWith('image/')) {
       setIsErr(true);
-      setMsg('Sirf PNG ya JPG image upload karein.');
-      return;
-    }
-    if (file.size > 2 * 1024 * 1024) {
-      setIsErr(true);
-      setMsg('Image size maximum 2 MB hona chahiye.');
+      setMsg('Sirf image file (PNG, JPG, WebP) upload karein.');
       return;
     }
 
     setUploadingField(field);
-    setMsg('');
+    setMsg('Image auto-compress ho rahi hai (sharp quality)...');
     setIsErr(false);
 
     try {
-      const ext = file.type === 'image/png' ? 'png' : 'jpg';
+      const originalSize = file.size;
+      const { blob, ext, contentType } = await compressImageSmart(file, field);
+      if (!blob) throw new Error('Image compress nahi ho payi.');
+
       const filePath = `${client.id}/${field}-${Date.now()}.${ext}`;
       const { error: uploadErr } = await supabase.storage
         .from('brand-assets')
-        .upload(filePath, file, { upsert: true, contentType: file.type });
+        .upload(filePath, blob, { upsert: true, contentType });
 
       if (uploadErr) throw uploadErr;
 
@@ -75,7 +171,10 @@ export default function PdfBrandingUploader({ client, supplierDetails, setSuppli
       if (field === 'letterhead_url' && (!nextSupplier.letterhead_mode || nextSupplier.letterhead_mode === 'default')) {
         nextSupplier.letterhead_mode = 'header_banner';
       }
-      await saveUpdatedSupplier(nextSupplier, 'Image upload & save ho gayi!');
+      await saveUpdatedSupplier(
+        nextSupplier,
+        `Saved! (${formatKB(originalSize)} → ${formatKB(blob.size)}, sharp quality)`
+      );
     } catch (err) {
       setIsErr(true);
       setMsg(`Upload error: ${err.message}`);
@@ -94,17 +193,17 @@ export default function PdfBrandingUploader({ client, supplierDetails, setSuppli
     {
       field: 'logo_url',
       title: 'Company Logo',
-      hint: 'Square PNG/JPG (Default header par dikhega)',
+      hint: 'Square PNG/JPG (Auto-compress, transparent PNG safe)',
     },
     {
       field: 'letterhead_url',
       title: 'Custom Letterhead',
-      hint: 'Header banner (1200×220) ya full A4 (1240×1754) PNG/JPG',
+      hint: 'Header banner ya full A4 — left-right edge-to-edge fit!',
     },
     {
       field: 'signature_url',
       title: 'Signature / Stamp',
-      hint: 'Authorised Signatory line ke upar dikhega (PNG/JPG)',
+      hint: 'Authorised Signatory line ke upar (Auto-compress)',
     },
   ];
 
@@ -113,7 +212,7 @@ export default function PdfBrandingUploader({ client, supplierDetails, setSuppli
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
         <div>
           <h4 className="font-semibold text-sm text-slate-900">PDF Branding (Logo, Letterhead &amp; Signature)</h4>
-          <p className="text-[11px] text-slate-500">Har seller apna alag letterhead, logo aur stamp upload kar sakta hai (PNG/JPG, max 2 MB).</p>
+          <p className="text-[11px] text-slate-500">Kitni bhi MB ki photo dalein — browser automatically sharp quality me compress karke save karega.</p>
         </div>
         <select
           value={mode}
@@ -147,10 +246,10 @@ export default function PdfBrandingUploader({ client, supplierDetails, setSuppli
 
               <div className="flex items-center gap-2">
                 <label className="flex-1 text-center px-2.5 py-1.5 bg-blue-600 text-white rounded-lg text-[11px] font-semibold cursor-pointer hover:bg-blue-700">
-                  {busy ? 'Uploading...' : currentUrl ? 'Change' : 'Upload'}
+                  {busy ? 'Compressing...' : currentUrl ? 'Change' : 'Upload'}
                   <input
                     type="file"
-                    accept="image/png,image/jpeg,image/jpg"
+                    accept="image/*"
                     disabled={busy}
                     className="hidden"
                     onChange={(e) => {
