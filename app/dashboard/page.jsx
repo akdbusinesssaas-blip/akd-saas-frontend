@@ -627,9 +627,9 @@ return (
 <div className="min-w-0">
 <h1 className="text-base sm:text-xl font-extrabold text-slate-900 truncate leading-tight">{companyName || 'My Company'}</h1>
 <div className="flex items-center gap-1.5 flex-wrap mt-1">
-<span className={`px-2 py-0.5 rounded-md text-[10px] font-bold tracking-wide uppercase ${client?.plan_tier === 'pro' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : client?.plan_tier === 'basic' ? 'bg-blue-50 text-blue-700 border border-blue-200' : 'bg-amber-50 text-amber-800 border border-amber-200'}`}>
+<button type="button" onClick={() => setShowPlansModal(true)} className={`px-2 py-0.5 rounded-md text-[10px] font-bold tracking-wide uppercase cursor-pointer hover:opacity-80 ${client?.plan_tier === 'pro' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : client?.plan_tier === 'basic' ? 'bg-blue-50 text-blue-700 border border-blue-200' : 'bg-amber-50 text-amber-800 border border-amber-200'}`}>
 {activePlanLabel}
-</span>
+</button>
 <span className="text-[11px] text-slate-400 truncate hidden sm:inline">{user.email}</span>
 </div>
 </div>
@@ -1267,8 +1267,8 @@ className="px-3.5 py-2.5 bg-green-600 text-white rounded-xl text-xs font-bold ho
 )}
 {/* Plans Modal (New Year 2027 Offer) */}
 {showPlansModal && (
-<div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-<div className="bg-white w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-2xl p-5 space-y-4">
+<div onClick={() => setShowPlansModal(false)} className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+<div onClick={(e) => e.stopPropagation()} className="bg-white w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-2xl p-5 space-y-4">
 <div className="flex items-center justify-between border-b pb-3">
 <div>
 <h2 className="text-lg font-bold text-slate-900">Plans &amp; New Year 2027 Offer</h2>
