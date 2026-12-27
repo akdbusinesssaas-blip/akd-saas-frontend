@@ -20,7 +20,7 @@ export default function UpgradeButton({ client, userEmail, planTier = 'pro', onU
     setLoading(true);
     const loaded = await loadRazorpayScript();
     if (!loaded) {
-      alert('Razorpay लोड नहीं हो पाया, कृपया इंटरनेट जांचें।');
+      alert('Could not load Razorpay. Please check your internet connection.');
       setLoading(false);
       return;
     }
@@ -30,7 +30,7 @@ export default function UpgradeButton({ client, userEmail, planTier = 'pro', onU
       const resp = await fetch(`${backendUrl}/api/billing/create-subscription`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ clientId: client.id, planTier })
+        body: JSON.stringify({ clientId: client.id, planTier }),
       });
 
       const data = await resp.json();
@@ -39,14 +39,14 @@ export default function UpgradeButton({ client, userEmail, planTier = 'pro', onU
       const options = {
         key: data.key_id,
         subscription_id: data.subscription_id,
-        name: 'AKD',
+        name: 'BS Sangnex AI CRM',
         description: `${planTier.toUpperCase()} Monthly Plan`,
         prefill: { email: userEmail || '' },
         theme: { color: '#2563eb' },
         handler: function () {
-          alert('पेमेंट सफल! आपका प्लान 2–3 सेकंड में एक्टिवेट हो जाएगा।');
+          alert('Payment successful! Your plan will activate in 2–3 seconds.');
           if (onUpgraded) setTimeout(onUpgraded, 2500);
-        }
+        },
       };
 
       const rzp = new window.Razorpay(options);
