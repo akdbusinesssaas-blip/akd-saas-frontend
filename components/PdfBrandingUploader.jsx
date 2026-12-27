@@ -26,7 +26,7 @@ function loadImage(file) {
     };
     img.onerror = () => {
       URL.revokeObjectURL(url);
-      reject(new Error('Image read nahi ho payi.'));
+      reject(new Error('Could not read the selected image.'));
     };
     img.src = url;
   });
@@ -38,7 +38,6 @@ function canvasToBlob(canvas, type, quality) {
   });
 }
 
-// Crisp A4-ready client-side compression (never stretches aspect ratio, accepts any MB input)
 async function compressImageSmart(file, field) {
   const img = await loadImage(file);
   const isPng = file.type === 'image/png';
@@ -60,7 +59,6 @@ async function compressImageSmart(file, field) {
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
 
-  // For JPEG output (or letterhead), fill white background so transparent PNGs don't turn black
   if (!keepTransparency) {
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, width, height);
@@ -72,7 +70,6 @@ async function compressImageSmart(file, field) {
     if (pngBlob && pngBlob.size <= MAX_BYTES) {
       return { blob: pngBlob, ext: 'png', contentType: 'image/png' };
     }
-    // Fallback to white-bg high-quality JPEG if transparent PNG still exceeds 2 MB
     const bgCanvas = document.createElement('canvas');
     bgCanvas.width = width;
     bgCanvas.height = height;
@@ -86,8 +83,7 @@ async function compressImageSmart(file, field) {
         return { blob: jpgBlob, ext: 'jpg', contentType: 'image/jpeg' };
       }
     }
-    const lastBlob = await canvasToBlob(bgCanvas, 'image/jpeg', 0.6);
-    return { blob: lastBlob, ext: 'jpg', contentType: 'image/jpeg' };
+    return { blob: await canvasToBlob(bgCanvas, 'image/jpeg', 0.6), ext: 'jpg', contentType: 'image/jpeg' };
   }
 
   for (const q of [0.9, 0.85, 0.8, 0.75, 0.68, 0.6]) {
@@ -96,7 +92,6 @@ async function compressImageSmart(file, field) {
       return { blob: jpgBlob, ext: 'jpg', contentType: 'image/jpeg' };
     }
   }
-  // Last safety resize if an ultra-huge image still exceeds 2 MB
   const smallCanvas = document.createElement('canvas');
   smallCanvas.width = Math.max(1, Math.round(width * 0.75));
   smallCanvas.height = Math.max(1, Math.round(height * 0.75));
@@ -104,18 +99,23 @@ async function compressImageSmart(file, field) {
   sCtx.fillStyle = '#ffffff';
   sCtx.fillRect(0, 0, smallCanvas.width, smallCanvas.height);
   sCtx.drawImage(canvas, 0, 0, smallCanvas.width, smallCanvas.height);
-  const finalBlob = await canvasToBlob(smallCanvas, 'image/jpeg', 0.78);
-  return { blob: finalBlob, ext: 'jpg', contentType: 'image/jpeg' };
+  return { blob: await canvasToBlob(smallCanvas, 'image/jpeg', 0.78), ext: 'jpg', contentType: 'image/jpeg' };
 }
 
 export default function PdfBrandingUploader({ client, supplierDetails, setSupplierDetails, onSaved }) {
   const [uploadingField, setUploadingField] = useState('');
+  const [savingAll, setSavingAll] = useState(false);
   const [msg, setMsg] = useState('');
   const [isErr, setIsErr] = useState(false);
 
   if (!client) return null;
 
-  const mode = supplierDetails?.letterhead_mode || 'default';
+  const sup = supplierDetails || {};
+  const mode = sup.letterhead_mode || 'default';
+  const useBranding = sup.use_branding !== false;
+  const showLogo = sup.show_logo !== false;
+  const showLetterhead = sup.show_letterhead !== false;
+  const showSignature = sup.show_signature !== false;
 
   async function saveUpdatedSupplier(nextSupplier, successText) {
     const { error } = await supabase
@@ -134,27 +134,42 @@ export default function PdfBrandingUploader({ client, supplierDetails, setSuppli
     return true;
   }
 
-  async function handleModeChange(newMode) {
-    const nextSupplier = { ...(supplierDetails || {}), letterhead_mode: newMode };
-    await saveUpdatedSupplier(nextSupplier, 'PDF Layout Mode updated!');
+  function updateLocalField(key, value) {
+    setSupplierDetails({ ...sup, [key]: value });
+    setMsg('');
   }
 
-  async function handleUpload(field, file) {
+  async function handleSaveAll() {
+    setSavingAll(true);
+    setMsg('');
+    const nextSupplier = {
+      ...sup,
+      use_branding: useBranding,
+      show_logo: showLogo,
+      show_letterhead: showLetterhead,
+      show_signature: showSignature,
+      letterhead_mode: mode,
+    };
+    await saveUpdatedSupplier(nextSupplier, 'PDF Branding saved! Enabled items will appear automatically on all quotations.');
+    setSavingAll(false);
+  }
+
+  async function handleUpload(field, toggleKey, file) {
     if (!file) return;
     if (!file.type.startsWith('image/')) {
       setIsErr(true);
-      setMsg('Sirf image file (PNG, JPG, WebP) upload karein.');
+      setMsg('Please upload an image file (PNG, JPG, or WebP).');
       return;
     }
 
     setUploadingField(field);
-    setMsg('Image auto-compress ho rahi hai (sharp quality)...');
+    setMsg('Compressing image in sharp quality...');
     setIsErr(false);
 
     try {
       const originalSize = file.size;
       const { blob, ext, contentType } = await compressImageSmart(file, field);
-      if (!blob) throw new Error('Image compress nahi ho payi.');
+      if (!blob) throw new Error('Image compression failed.');
 
       const filePath = `${client.id}/${field}-${Date.now()}.${ext}`;
       const { error: uploadErr } = await supabase.storage
@@ -165,15 +180,20 @@ export default function PdfBrandingUploader({ client, supplierDetails, setSuppli
 
       const { data: pubData } = supabase.storage.from('brand-assets').getPublicUrl(filePath);
       const publicUrl = pubData?.publicUrl || '';
-      if (!publicUrl) throw new Error('Public URL nahi mila.');
+      if (!publicUrl) throw new Error('Could not get public image URL.');
 
-      const nextSupplier = { ...(supplierDetails || {}), [field]: publicUrl };
+      const nextSupplier = {
+        ...sup,
+        [field]: publicUrl,
+        [toggleKey]: true,
+        use_branding: true,
+      };
       if (field === 'letterhead_url' && (!nextSupplier.letterhead_mode || nextSupplier.letterhead_mode === 'default')) {
         nextSupplier.letterhead_mode = 'header_banner';
       }
       await saveUpdatedSupplier(
         nextSupplier,
-        `Saved! (${formatKB(originalSize)} → ${formatKB(blob.size)}, sharp quality)`
+        `Uploaded & enabled! (${formatKB(originalSize)} → ${formatKB(blob.size)}, sharp quality)`
       );
     } catch (err) {
       setIsErr(true);
@@ -183,27 +203,33 @@ export default function PdfBrandingUploader({ client, supplierDetails, setSuppli
     }
   }
 
-  async function handleRemove(field) {
-    const nextSupplier = { ...(supplierDetails || {}), [field]: '' };
+  async function handleRemove(field, toggleKey) {
+    const nextSupplier = { ...sup, [field]: '', [toggleKey]: false };
     if (field === 'letterhead_url') nextSupplier.letterhead_mode = 'default';
-    await saveUpdatedSupplier(nextSupplier, 'Image remove ho gayi.');
+    await saveUpdatedSupplier(nextSupplier, 'Image removed.');
   }
 
   const assets = [
     {
       field: 'logo_url',
+      toggleKey: 'show_logo',
+      enabled: showLogo,
       title: 'Company Logo',
-      hint: 'Square PNG/JPG (Auto-compress, transparent PNG safe)',
+      hint: 'Square PNG/JPG (auto-compressed, keeps transparency)',
     },
     {
       field: 'letterhead_url',
+      toggleKey: 'show_letterhead',
+      enabled: showLetterhead,
       title: 'Custom Letterhead',
-      hint: 'Header banner ya full A4 — left-right edge-to-edge fit!',
+      hint: 'Header banner or full A4 — fits left-to-right edge-to-edge',
     },
     {
       field: 'signature_url',
+      toggleKey: 'show_signature',
+      enabled: showSignature,
       title: 'Signature / Stamp',
-      hint: 'Authorised Signatory line ke upar (Auto-compress)',
+      hint: 'Shown above Authorised Signatory line (auto-compressed)',
     },
   ];
 
@@ -212,11 +238,11 @@ export default function PdfBrandingUploader({ client, supplierDetails, setSuppli
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
         <div>
           <h4 className="font-semibold text-sm text-slate-900">PDF Branding (Logo, Letterhead &amp; Signature)</h4>
-          <p className="text-[11px] text-slate-500">Kitni bhi MB ki photo dalein — browser automatically sharp quality me compress karke save karega.</p>
+          <p className="text-[11px] text-slate-500">Upload any image size — auto-compressed to sharp A4 quality. Enabled items appear automatically on every quotation PDF.</p>
         </div>
         <select
           value={mode}
-          onChange={(e) => handleModeChange(e.target.value)}
+          onChange={(e) => updateLocalField('letterhead_mode', e.target.value)}
           className="p-2 border border-slate-300 rounded-lg text-xs bg-white font-medium"
         >
           {MODE_OPTIONS.map((opt) => (
@@ -225,24 +251,62 @@ export default function PdfBrandingUploader({ client, supplierDetails, setSuppli
         </select>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      {/* Master Enable Switch */}
+      <label className="flex items-center justify-between gap-3 p-3 rounded-xl bg-blue-50 border border-blue-200 cursor-pointer">
+        <div>
+          <div className="text-xs font-bold text-blue-950">Enable Custom Branding on All Quotations</div>
+          <div className="text-[10px] text-blue-700">When enabled, your selected Logo, Letterhead &amp; Signature auto-attach to every generated PDF.</div>
+        </div>
+        <input
+          type="checkbox"
+          checked={useBranding}
+          onChange={(e) => updateLocalField('use_branding', e.target.checked)}
+          className="w-5 h-5 accent-blue-600 shrink-0"
+        />
+      </label>
+
+      <div className={`grid grid-cols-1 sm:grid-cols-3 gap-3 transition ${useBranding ? 'opacity-100' : 'opacity-60'}`}>
         {assets.map((asset) => {
-          const currentUrl = supplierDetails?.[asset.field] || '';
+          const currentUrl = sup[asset.field] || '';
           const busy = uploadingField === asset.field;
           return (
             <div key={asset.field} className="p-3 border border-slate-200 rounded-xl bg-slate-50 space-y-2">
-              <div className="text-xs font-semibold text-slate-800">{asset.title}</div>
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-xs font-semibold text-slate-800">{asset.title}</div>
+                <label className="inline-flex items-center gap-1 text-[10px] font-bold text-slate-600 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={asset.enabled}
+                    onChange={(e) => updateLocalField(asset.toggleKey, e.target.checked)}
+                    className="w-3.5 h-3.5 accent-emerald-600"
+                  />
+                  <span>{asset.enabled ? 'On' : 'Off'}</span>
+                </label>
+              </div>
               <div className="text-[10px] text-slate-500 leading-snug">{asset.hint}</div>
 
-              {currentUrl ? (
-                <div className="bg-white border border-slate-200 rounded-lg p-2 flex items-center justify-center h-20 overflow-hidden">
-                  <img src={currentUrl} alt={asset.title} className="max-h-full max-w-full object-contain" />
-                </div>
-              ) : (
-                <div className="bg-white border border-dashed border-slate-300 rounded-lg h-20 flex items-center justify-center text-[11px] text-slate-400">
-                  No image uploaded
-                </div>
-              )}
+              <label className="block cursor-pointer">
+                {currentUrl ? (
+                  <div className="bg-white border border-slate-200 rounded-lg p-2 flex items-center justify-center h-20 overflow-hidden hover:border-blue-400">
+                    <img src={currentUrl} alt={asset.title} className="max-h-full max-w-full object-contain" />
+                  </div>
+                ) : (
+                  <div className="bg-white border border-dashed border-slate-300 rounded-lg h-20 flex flex-col items-center justify-center text-[11px] text-slate-500 hover:border-blue-500 hover:text-blue-600">
+                    <span>Tap to Upload</span>
+                  </div>
+                )}
+                <input
+                  type="file"
+                  accept="image/*"
+                  disabled={busy}
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    e.target.value = '';
+                    handleUpload(asset.field, asset.toggleKey, f);
+                  }}
+                />
+              </label>
 
               <div className="flex items-center gap-2">
                 <label className="flex-1 text-center px-2.5 py-1.5 bg-blue-600 text-white rounded-lg text-[11px] font-semibold cursor-pointer hover:bg-blue-700">
@@ -255,14 +319,14 @@ export default function PdfBrandingUploader({ client, supplierDetails, setSuppli
                     onChange={(e) => {
                       const f = e.target.files?.[0];
                       e.target.value = '';
-                      handleUpload(asset.field, f);
+                      handleUpload(asset.field, asset.toggleKey, f);
                     }}
                   />
                 </label>
                 {currentUrl && (
                   <button
                     type="button"
-                    onClick={() => handleRemove(asset.field)}
+                    onClick={() => handleRemove(asset.field, asset.toggleKey)}
                     className="px-2.5 py-1.5 border border-red-200 text-red-600 rounded-lg text-[11px] font-semibold hover:bg-red-50"
                   >
                     Remove
@@ -273,6 +337,15 @@ export default function PdfBrandingUploader({ client, supplierDetails, setSuppli
           );
         })}
       </div>
+
+      <button
+        type="button"
+        disabled={savingAll || Boolean(uploadingField)}
+        onClick={handleSaveAll}
+        className="w-full sm:w-auto px-5 py-2.5 bg-emerald-600 text-white rounded-xl text-xs font-bold hover:bg-emerald-700 disabled:opacity-50"
+      >
+        {savingAll ? 'Saving...' : 'Save PDF Branding Settings'}
+      </button>
 
       {msg && (
         <div className={`text-xs font-medium ${isErr ? 'text-red-600' : 'text-emerald-700'}`}>
