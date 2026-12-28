@@ -93,6 +93,11 @@ const [voiceGreeting, setVoiceGreeting] = useState('');
 const [voiceSaving, setVoiceSaving] = useState(false);
 const [voiceMsg, setVoiceMsg] = useState('');
 const [voiceCopied, setVoiceCopied] = useState(false);
+// Voice Transcript & WhatsApp Templates Modal State
+const [transcriptLead, setTranscriptLead] = useState(null);
+const [transcriptData, setTranscriptData] = useState(null);
+const [transcriptLoading, setTranscriptLoading] = useState(false);
+const [waTplLead, setWaTplLead] = useState(null);
 const backendUrl = process.env.NEXT_PUBLIC_BACKEND_URL || 'https://akd-saas-backend.onrender.com';
 const metaWebhookUrl = `${backendUrl}/api/webhooks/whatsapp`;
 useEffect(() => { initDashboard(); }, []);
@@ -608,6 +613,56 @@ setVoiceMsg(`Error: ${err.message}`);
 setVoiceSaving(false);
 }
 }
+function isVoiceLead(lead) {
+const s = String(lead?.source || '').toLowerCase();
+const t = String(lead?.translated_message || '');
+return s === 'voice_ai' || t.includes('[WEB_AI') || t.includes('[PLIVO');
+}
+async function openTranscriptModal(lead) {
+setTranscriptLead(lead);
+setTranscriptData(null);
+setTranscriptLoading(true);
+try {
+const { data: sellers } = await supabase
+.from('voice_sellers')
+.select('id')
+.eq('client_id', client.id);
+const sellerIds = (sellers || []).map((x) => x.id).filter(Boolean);
+const phoneClean = String(lead?.buyer_phone || '').replace(/\D/g, '').slice(-10);
+let query = supabase
+.from('voice_call_logs')
+.select('id, seller_id, caller_name, caller_phone, channel, duration_sec, summary, transcript, created_at')
+.order('created_at', { ascending: false })
+.limit(1);
+if (sellerIds.length > 0) query = query.in('seller_id', sellerIds);
+if (phoneClean) query = query.ilike('caller_phone', `%${phoneClean}%`);
+const { data } = await query;
+setTranscriptData(data?.[0] || null);
+} catch (_) {
+setTranscriptData(null);
+} finally {
+setTranscriptLoading(false);
+}
+}
+function getWaTemplates(lead) {
+const buyer = lead?.buyer_name || 'Sir/Madam';
+const prod = (lead?.product_name || 'your enquiry').slice(0, 80);
+const comp = companyName || client?.company_name || 'our company';
+return [
+{
+title: 'Quotation Ready',
+text: appendBrandFooter(`Namaste ${buyer}, thank you for contacting ${comp} regarding ${prod}. We are preparing your best quotation. Please confirm exact quantity & delivery city.`)
+},
+{
+title: 'Follow-Up',
+text: appendBrandFooter(`Namaste ${buyer}, just following up from ${comp} on your enquiry for ${prod}. Do you need updated pricing or sample details?`)
+},
+{
+title: 'Payment Reminder',
+text: appendBrandFooter(`Namaste ${buyer}, gentle reminder from ${comp} regarding pending payment for ${prod}. Please share the payment screenshot once completed.`)
+}
+];
+}
 async function handleSaveSettings(e) {
 e.preventDefault();
 if (!client) return;
@@ -928,6 +983,12 @@ return (
 <button type="button" onClick={() => prefillQuoteFromLead(lead)} className="py-1.5 border border-blue-200 bg-blue-50 text-blue-700 rounded-xl text-xs font-semibold hover:bg-blue-100">Quote</button>
 <button type="button" onClick={() => openEditLeadModal(lead)} className="py-1.5 border border-slate-200 bg-slate-50 text-slate-700 rounded-xl text-xs font-semibold hover:bg-slate-100">Edit</button>
 </div>
+<div className={`grid gap-2 ${isVoiceLead(lead) ? 'grid-cols-2' : 'grid-cols-1'}`}>
+{isVoiceLead(lead) && (
+<button type="button" onClick={() => openTranscriptModal(lead)} className="py-1.5 border border-purple-200 bg-purple-50 text-purple-800 rounded-xl text-xs font-semibold hover:bg-purple-100">Transcript</button>
+)}
+<button type="button" onClick={() => setWaTplLead(lead)} className="py-1.5 border border-emerald-200 bg-emerald-50 text-emerald-800 rounded-xl text-xs font-semibold hover:bg-emerald-100">WA Templates</button>
+</div>
 </div>
 </div>
 );
@@ -998,6 +1059,10 @@ Manual Mode
 {phoneDigits && <a href={`tel:${phoneDigits}`} className="px-2.5 py-1 bg-slate-900 text-white rounded-md text-xs font-semibold hover:bg-slate-800">Call</a>}
 <button type="button" onClick={() => prefillQuoteFromLead(lead)} className="px-2.5 py-1 bg-blue-600 text-white rounded-md text-xs font-semibold hover:bg-blue-700">Quote</button>
 <button type="button" onClick={() => openEditLeadModal(lead)} className="px-2.5 py-1 border border-slate-300 text-slate-700 bg-white rounded-md text-xs font-semibold hover:bg-slate-100">Edit</button>
+{isVoiceLead(lead) && (
+<button type="button" onClick={() => openTranscriptModal(lead)} className="px-2.5 py-1 bg-purple-700 text-white rounded-md text-xs font-semibold hover:bg-purple-800">Transcript</button>
+)}
+<button type="button" onClick={() => setWaTplLead(lead)} className="px-2.5 py-1 border border-emerald-300 text-emerald-800 bg-emerald-50 rounded-md text-xs font-semibold hover:bg-emerald-100">Templates</button>
 </div>
 </td>
 <td className="p-3 text-xs text-slate-500 whitespace-nowrap">{new Date(lead.created_at).toLocaleString('en-IN')}</td>
@@ -1533,6 +1598,78 @@ className="w-4 h-4 accent-blue-600"
 </button>
 </div>
 </form>
+</div>
+</div>
+)}
+{/* ================= VOICE TRANSCRIPT MODAL ================= */}
+{transcriptLead && (
+<div onClick={() => setTranscriptLead(null)} className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-3">
+<div onClick={(e) => e.stopPropagation()} className="bg-white w-full max-w-md max-h-[88vh] overflow-y-auto rounded-2xl p-4 space-y-3 shadow-2xl">
+<div className="flex items-start justify-between gap-2 border-b pb-2.5">
+<div>
+<h2 className="text-base font-bold text-slate-900">Voice AI Transcript</h2>
+<p className="text-xs text-slate-500">{transcriptLead.buyer_name || 'Caller'} · {transcriptLead.buyer_phone || '-'}</p>
+</div>
+<button type="button" onClick={() => setTranscriptLead(null)} className="px-2.5 py-1 bg-slate-100 rounded-lg text-xs font-semibold">Close</button>
+</div>
+{transcriptLoading ? (
+<p className="text-xs text-slate-500 py-6 text-center">Loading call transcript...</p>
+) : !transcriptData ? (
+<div className="space-y-2 text-xs text-slate-600">
+<p><strong>Saved Summary:</strong> {transcriptLead.translated_message || transcriptLead.product_name}</p>
+<p><strong>Buyer Notes:</strong> {transcriptLead.original_message || '-'}</p>
+</div>
+) : (
+<div className="space-y-3">
+<div className="p-2.5 rounded-xl bg-purple-50 border border-purple-200 text-xs space-y-1">
+<p className="font-semibold text-purple-900">{transcriptData.summary}</p>
+<p className="text-[11px] text-purple-700 uppercase">{transcriptData.channel || 'web_ai'} · {transcriptData.duration_sec || 0}s</p>
+</div>
+<div className="space-y-2 max-h-[45vh] overflow-y-auto">
+{Array.isArray(transcriptData.transcript) && transcriptData.transcript.length > 0 ? (
+transcriptData.transcript.map((m, idx) => (
+<div key={idx} className={`flex ${m.role === 'buyer' ? 'justify-end' : 'justify-start'}`}>
+<div className={`max-w-[85%] rounded-xl px-3 py-1.5 text-xs ${m.role === 'buyer' ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-800'}`}>
+<span className="block text-[10px] opacity-75 font-semibold mb-0.5">{m.role === 'buyer' ? 'Buyer' : 'AI Assistant'}</span>
+{m.text}
+</div>
+</div>
+))
+) : (
+<p className="text-xs text-slate-500">No line-by-line transcript saved for this call.</p>
+)}
+</div>
+</div>
+)}
+</div>
+</div>
+)}
+{/* ================= READY WHATSAPP TEMPLATES MODAL ================= */}
+{waTplLead && (
+<div onClick={() => setWaTplLead(null)} className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-3">
+<div onClick={(e) => e.stopPropagation()} className="bg-white w-full max-w-md rounded-2xl p-4 space-y-3 shadow-2xl">
+<div className="flex items-start justify-between gap-2 border-b pb-2.5">
+<div>
+<h2 className="text-base font-bold text-slate-900">Quick WhatsApp Templates</h2>
+<p className="text-xs text-slate-500">{waTplLead.buyer_name || 'Buyer'} · {waTplLead.buyer_phone || '-'}</p>
+</div>
+<button type="button" onClick={() => setWaTplLead(null)} className="px-2.5 py-1 bg-slate-100 rounded-lg text-xs font-semibold">Close</button>
+</div>
+<div className="space-y-2.5">
+{getWaTemplates(waTplLead).map((tpl, i) => (
+<div key={i} className="p-3 rounded-xl border border-emerald-200 bg-emerald-50/50 space-y-2">
+<p className="text-xs font-bold text-emerald-900">{tpl.title}</p>
+<p className="text-xs text-slate-700 whitespace-pre-line">{tpl.text}</p>
+<button
+type="button"
+onClick={() => { openWhatsAppChat(waTplLead.buyer_phone, tpl.text); setWaTplLead(null); }}
+className="w-full py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold"
+>
+Send on WhatsApp
+</button>
+</div>
+))}
+</div>
 </div>
 </div>
 )}
