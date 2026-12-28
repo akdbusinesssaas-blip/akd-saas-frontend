@@ -214,7 +214,10 @@ export default function VoiceAssistantPage() {
   const startConversation = (selectedLang = lang) => {
     stopAllAudio();
     const cfg = LANGUAGES[selectedLang] || LANGUAGES.hi;
-    const welcomeText = sellerInfo?.greeting || cfg.welcome;
+    const welcomeText = sellerInfo?.greeting
+      || (sellerInfo?.company_name
+        ? cfg.welcome.replace(/BS Sangnex AI|BS Sangnex/g, sellerInfo.company_name)
+        : cfg.welcome);
     callStartedAtRef.current = Date.now();
     setCrmSyncStatus('idle');
     setStarted(true);
@@ -293,8 +296,8 @@ export default function VoiceAssistantPage() {
 
   const cfg = LANGUAGES[lang] || LANGUAGES.hi;
   const isDone = stepIndex >= 5;
-  const enquiryWa = encodeURIComponent(`New Voice Enquiry${sellerInfo?.company_name ? ` (${sellerInfo.company_name})` : ''} [${cfg.label}]:\nProduct: ${lead.product}\nQuantity: ${lead.quantity}\nCity: ${lead.city}\nName: ${lead.name}\nPhone: ${lead.phone}`);
-  const txWa = encodeURIComponent(`BS Sangnex Translated Chat (${LANGUAGES[buyerLang].short} ↔ ${LANGUAGES[supplierLang].short}):\n\n` + txLogs.map((l) => `${l.speaker === 'buyer' ? 'Buyer' : 'Supplier'} (${LANGUAGES[l.fromKey].short}): ${l.original}\n→ ${LANGUAGES[l.toKey].short}: ${l.translated}`).join('\n\n'));
+  const enquiryWa = encodeURIComponent(`${sellerInfo?.company_name ? sellerInfo.company_name + ' — ' : ''}New Voice Enquiry [${cfg.label}]:\nProduct: ${lead.product}\nQuantity: ${lead.quantity}\nCity: ${lead.city}\nName: ${lead.name}\nPhone: ${lead.phone}\n\n⚡ _Powered by BS Sangnex AI CRM_`);
+  const txWa = encodeURIComponent(`${sellerInfo?.company_name || 'Translated Chat'} (${LANGUAGES[buyerLang].short} ↔ ${LANGUAGES[supplierLang].short}):\n\n` + txLogs.map((l) => `${l.speaker === 'buyer' ? 'Buyer' : 'Supplier'} (${LANGUAGES[l.fromKey].short}): ${l.original}\n→ ${LANGUAGES[l.toKey].short}: ${l.translated}`).join('\n\n') + '\n\n⚡ _Powered by BS Sangnex AI CRM_');
 
   return (
     <div className="min-h-screen bg-slate-50 px-3 py-3 flex flex-col items-center">
@@ -306,7 +309,7 @@ export default function VoiceAssistantPage() {
                 {sellerInfo?.company_name || 'BS Sangnex Voice AI'}
               </h1>
               <p className="text-xs text-slate-500">
-                {sellerInfo?.company_name ? 'Powered by BS Sangnex • 11 Languages' : '11 Indian Languages • ₹0 Browser Voice'}
+                {sellerInfo?.company_name ? 'Powered by BS Sangnex AI CRM • 11 Languages' : 'Powered by BS Sangnex AI CRM • 11 Indian Languages'}
               </p>
             </div>
             {isSpeaking && (
