@@ -641,7 +641,7 @@ const isActiveTrial = client?.plan_tier === 'trial' && trialDaysLeft > 0;
 const canUseVoiceAI = isPaidPlan || isActiveTrial;
 const activeVoiceSlug = slugifyCompany(voiceSlug || companyName, client?.id);
 const voiceLinkUrl = `https://bssangnex.info/voice/?seller=${activeVoiceSlug}`;
-const voiceWaShareText = encodeURIComponent(`Namaste! Give your enquiry by voice in 11 Indian languages (${companyName || 'BS Sangnex'}):\n${voiceLinkUrl}`);
+const voiceWaShareText = encodeURIComponent(`Namaste! Welcome to ${companyName || client?.company_name || 'our store'}. Give your enquiry by voice in 11 Indian languages:\n${voiceLinkUrl}\n\n⚡ _Powered by BS Sangnex AI CRM_`);
 const todayStr = new Date().toDateString();
 const todayISO = new Date().toLocaleDateString('en-CA');
 const todayLeadsCount = leads.filter((l) => new Date(l.created_at).toDateString() === todayStr).length;
