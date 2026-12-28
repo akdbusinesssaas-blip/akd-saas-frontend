@@ -29,6 +29,14 @@ if (!clean) return BRAND_FOOTER;
 if (clean.includes('BS Sangnex AI CRM')) return clean;
 return `${clean}\n\n${BRAND_FOOTER}`;
 }
+const VOICE_LANG_MAP = {
+  hi: 'hi-IN', hinglish: 'hi-IN', en: 'en-IN', ta: 'ta-IN', te: 'te-IN',
+  kn: 'kn-IN', ml: 'ml-IN', mr: 'mr-IN', gu: 'gu-IN', bn: 'bn-IN', pa: 'pa-IN'
+};
+function slugifyCompany(name, fallbackId) {
+  const s = String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32);
+  return s || (fallbackId ? `seller-${String(fallbackId).slice(0, 8)}` : 'my-business');
+}
 export default function ClientDashboard() {
 const [user, setUser] = useState(null);
 const [client, setClient] = useState(null);
@@ -78,6 +86,13 @@ const [replySending, setReplySending] = useState(false);
 const [replyMsg, setReplyMsg] = useState('');
 const [replyTranslated, setReplyTranslated] = useState('');
 const [replyHistory, setReplyHistory] = useState([]);
+// Voice AI Calling Link State (Trial + Paid Only)
+const [voiceSlug, setVoiceSlug] = useState('');
+const [voiceLang, setVoiceLang] = useState('hi-IN');
+const [voiceGreeting, setVoiceGreeting] = useState('');
+const [voiceSaving, setVoiceSaving] = useState(false);
+const [voiceMsg, setVoiceMsg] = useState('');
+const [voiceCopied, setVoiceCopied] = useState(false);
 const backendUrl = process.env.NEXT_PUBLIC_BACKEND_URL || 'https://akd-saas-backend.onrender.com';
 const metaWebhookUrl = `${backendUrl}/api/webhooks/whatsapp`;
 useEffect(() => { initDashboard(); }, []);
@@ -116,7 +131,7 @@ phone: savedSup.phone || authUser.user_metadata?.phone || '',
 email: savedSup.email || authUser.email || '',
 address: savedSup.address || '',
 });
-await Promise.all([loadIntegrations(clientRow.id), loadLeads(clientRow.id)]);
+await Promise.all([loadIntegrations(clientRow.id), loadLeads(clientRow.id), loadVoiceSeller(clientRow)]);
 }
 setLoading(false);
 }
@@ -542,6 +557,57 @@ setQuoteActionMsg(`Error: ${err.message}`);
 setQuoteBusy(false);
 }
 }
+async function loadVoiceSeller(clientRow) {
+if (!clientRow?.id) return;
+try {
+const { data } = await supabase
+.from('voice_sellers')
+.select('id, language, greeting')
+.eq('client_id', clientRow.id)
+.order('created_at', { ascending: true })
+.limit(1)
+.maybeSingle();
+if (data) {
+setVoiceSlug(data.id || slugifyCompany(clientRow.company_name, clientRow.id));
+setVoiceLang(data.language || VOICE_LANG_MAP[clientRow.preferred_language] || 'hi-IN');
+setVoiceGreeting(data.greeting || `Namaste! ${clientRow.company_name || 'BS Sangnex'} mein aapka swagat hai. Aapko kaunsa product chahiye?`);
+} else {
+setVoiceSlug(slugifyCompany(clientRow.company_name, clientRow.id));
+setVoiceLang(VOICE_LANG_MAP[clientRow.preferred_language] || 'hi-IN');
+setVoiceGreeting(`Namaste! ${clientRow.company_name || 'BS Sangnex'} mein aapka swagat hai. Aapko kaunsa product chahiye?`);
+}
+} catch (_) {}
+}
+async function handleSaveVoiceAI() {
+if (!client?.id) return;
+const isPaid = client.plan_tier === 'basic' || client.plan_tier === 'pro';
+const tDays = client.created_at ? Math.max(0, 7 - Math.floor((Date.now() - new Date(client.created_at).getTime()) / 86400000)) : 7;
+if (!isPaid && !(client.plan_tier === 'trial' && tDays > 0)) {
+setShowPlansModal(true);
+return;
+}
+const cleanSlug = slugifyCompany(voiceSlug || companyName, client.id);
+setVoiceSlug(cleanSlug);
+setVoiceSaving(true);
+setVoiceMsg('');
+try {
+const { error } = await supabase.from('voice_sellers').upsert({
+id: cleanSlug,
+client_id: client.id,
+company_name: companyName || client.company_name || 'BS Sangnex Seller',
+mobile: supplierDetails?.phone || user?.user_metadata?.phone || '',
+plan: client.plan_tier === 'pro' ? 'pro' : client.plan_tier === 'basic' ? 'smart' : 'free',
+language: voiceLang || 'hi-IN',
+greeting: voiceGreeting.trim() || `Namaste! ${companyName || client.company_name || 'BS Sangnex'} mein aapka swagat hai.`
+}, { onConflict: 'id' });
+if (error) throw error;
+setVoiceMsg('Voice AI link saved & live!');
+} catch (err) {
+setVoiceMsg(`Error: ${err.message}`);
+} finally {
+setVoiceSaving(false);
+}
+}
 async function handleSaveSettings(e) {
 e.preventDefault();
 if (!client) return;
@@ -570,6 +636,12 @@ return (
 }
 const trialDaysLeft = client?.created_at ? Math.max(0, 7 - Math.floor((Date.now() - new Date(client.created_at).getTime()) / 86400000)) : 7;
 const activePlanLabel = client?.plan_tier === 'pro' ? 'PRO Plan (5 Seats)' : client?.plan_tier === 'basic' ? 'BASIC Plan (1 Seat)' : `7-Day Trial (${trialDaysLeft} Days Left)`;
+const isPaidPlan = client?.plan_tier === 'basic' || client?.plan_tier === 'pro';
+const isActiveTrial = client?.plan_tier === 'trial' && trialDaysLeft > 0;
+const canUseVoiceAI = isPaidPlan || isActiveTrial;
+const activeVoiceSlug = slugifyCompany(voiceSlug || companyName, client?.id);
+const voiceLinkUrl = `https://bssangnex.info/voice/?seller=${activeVoiceSlug}`;
+const voiceWaShareText = encodeURIComponent(`Namaste! Give your enquiry by voice in 11 Indian languages (${companyName || 'BS Sangnex'}):\n${voiceLinkUrl}`);
 const todayStr = new Date().toDateString();
 const todayISO = new Date().toLocaleDateString('en-CA');
 const todayLeadsCount = leads.filter((l) => new Date(l.created_at).toDateString() === todayStr).length;
@@ -1084,6 +1156,67 @@ return (
 <button type="button" onClick={() => navigator.clipboard.writeText(bsWebhookUrl)} className="px-3 py-2 bg-slate-800 text-white text-xs font-semibold rounded-lg shrink-0">Copy URL</button>
 </div>
 </div>
+</div>
+{/* Voice AI Calling Link Card (Trial + Paid Plans Only) */}
+<div className={`p-4 border-2 rounded-xl space-y-3 ${canUseVoiceAI ? 'border-purple-400 bg-purple-50/60' : 'border-slate-300 bg-slate-100/80'}`}>
+<div className="flex flex-wrap items-center justify-between gap-2">
+<div className="flex items-center gap-2">
+<h3 className={`font-semibold ${canUseVoiceAI ? 'text-purple-950' : 'text-slate-700'}`}>Voice AI Calling Link (11 Languages)</h3>
+<span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${client?.plan_tier === 'pro' ? 'bg-emerald-100 text-emerald-800' : client?.plan_tier === 'basic' ? 'bg-blue-100 text-blue-800' : isActiveTrial ? 'bg-amber-100 text-amber-800' : 'bg-slate-200 text-slate-600'}`}>
+{client?.plan_tier === 'pro' ? 'PRO' : client?.plan_tier === 'basic' ? 'BASIC' : isActiveTrial ? `TRIAL · ${trialDaysLeft}d left` : 'LOCKED'}
+</span>
+</div>
+{canUseVoiceAI && (
+<a href={voiceLinkUrl} target="_blank" rel="noopener noreferrer" className="text-xs font-semibold text-purple-700 hover:underline">Open Voice AI ↗</a>
+)}
+</div>
+{canUseVoiceAI ? (
+<>
+<p className="text-xs text-slate-700">Share this personal link in your WhatsApp Business auto-reply, Google Business Profile, or visiting card QR. Every voice enquiry auto-saves directly into your <strong>Leads</strong> dashboard.</p>
+<div className="space-y-1">
+<label className="text-[11px] font-semibold text-slate-700">Your Personal Voice AI Link</label>
+<div className="flex flex-wrap sm:flex-nowrap gap-2">
+<input type="text" readOnly value={voiceLinkUrl} className="w-full p-2 text-xs bg-white border border-purple-200 rounded-lg font-mono" />
+<button type="button" onClick={() => { navigator.clipboard.writeText(voiceLinkUrl); setVoiceCopied(true); setTimeout(() => setVoiceCopied(false), 1800); }} className="px-3 py-2 bg-purple-700 text-white text-xs font-semibold rounded-lg shrink-0">{voiceCopied ? 'Copied!' : 'Copy Link'}</button>
+<a href={`https://wa.me/?text=${voiceWaShareText}`} target="_blank" rel="noopener noreferrer" className="px-3 py-2 bg-green-600 text-white text-xs font-semibold rounded-lg shrink-0 text-center">WhatsApp</a>
+</div>
+</div>
+<div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+<div className="space-y-1">
+<label className="text-[11px] font-semibold text-slate-700">Link ID (Slug)</label>
+<input type="text" value={voiceSlug} onChange={(e) => setVoiceSlug(e.target.value)} placeholder="e.g. sharma-traders" className="w-full p-2 border border-purple-200 rounded-lg text-xs bg-white font-mono" />
+</div>
+<div className="space-y-1">
+<label className="text-[11px] font-semibold text-slate-700">Default Voice Language</label>
+<select value={voiceLang} onChange={(e) => setVoiceLang(e.target.value)} className="w-full p-2 border border-purple-200 rounded-lg text-xs bg-white font-medium">
+<option value="hi-IN">Hindi (हिन्दी)</option>
+<option value="en-IN">English (India)</option>
+<option value="mr-IN">Marathi (मराठी)</option>
+<option value="gu-IN">Gujarati (ગુજરાતી)</option>
+<option value="ta-IN">Tamil (தமிழ்)</option>
+<option value="te-IN">Telugu (తెలుగు)</option>
+<option value="kn-IN">Kannada (ಕನ್ನಡ)</option>
+<option value="ml-IN">Malayalam (മലയാളം)</option>
+<option value="bn-IN">Bengali (বাংলা)</option>
+<option value="pa-IN">Punjabi (ਪੰਜਾਬੀ)</option>
+</select>
+</div>
+</div>
+<div className="space-y-1">
+<label className="text-[11px] font-semibold text-slate-700">Custom Voice Greeting</label>
+<input type="text" value={voiceGreeting} onChange={(e) => setVoiceGreeting(e.target.value)} placeholder="Namaste! Welcome to our store. Which product do you need?" className="w-full p-2 border border-purple-200 rounded-lg text-xs bg-white" />
+</div>
+<div className="flex flex-wrap items-center gap-3">
+<button type="button" onClick={handleSaveVoiceAI} disabled={voiceSaving} className="px-4 py-2 bg-purple-700 text-white text-xs font-semibold rounded-lg hover:bg-purple-800 disabled:opacity-50">{voiceSaving ? 'Saving...' : 'Save Voice AI Settings'}</button>
+{voiceMsg && <span className={`text-xs font-medium ${voiceMsg.startsWith('Error:') ? 'text-red-600' : 'text-emerald-700'}`}>{voiceMsg}</span>}
+</div>
+</>
+) : (
+<div className="flex flex-wrap items-center justify-between gap-3">
+<p className="text-xs text-slate-600">Your free trial has ended. Upgrade to <strong>Basic</strong> or <strong>Pro</strong> to unlock your personal 11-language Voice AI Calling Link with auto CRM lead sync.</p>
+<button type="button" onClick={() => setShowPlansModal(true)} className="px-4 py-2 bg-blue-600 text-white text-xs font-bold rounded-lg hover:bg-blue-700 shrink-0">Upgrade Plan</button>
+</div>
+)}
 </div>
 <div className="p-4 border border-blue-200 rounded-xl bg-blue-50/50 space-y-2">
 <h3 className="font-semibold">1. IndiaMART Push API Webhook URL</h3>
