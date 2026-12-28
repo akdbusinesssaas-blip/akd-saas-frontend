@@ -2,6 +2,8 @@
 
 import { useState, useRef, useEffect } from 'react';
 
+const VOICE_API_BASE = 'https://akd-saas-backend.onrender.com';
+
 const LANGUAGES = {
   hi: { code: 'hi-IN', tx: 'hi', label: 'हिन्दी (Hindi)', short: 'Hindi', welcome: 'नमस्ते! BS Sangnex AI सहायक में आपका स्वागत है। आपको कौन सा प्रोडक्ट चाहिए?', quantity: 'बहुत बढ़िया! आपको इसकी कितनी मात्रा चाहिए? जैसे 100 पीस या 500 किलो।', city: 'डिलीवरी किस शहर या राज्य में चाहिए?', name: 'आपका शुभ नाम क्या है?', phone: 'कृपया अपना WhatsApp या मोबाइल नंबर बताएं ताकि हम कोटेशन भेज सकें।', done: 'धन्यवाद! आपकी इन्क्वायरी सेव हो गई है। नीचे बटन दबाकर WhatsApp पर भेजें।', placeholder: 'यहाँ लिखें या माइक दबाएं...', tapMic: 'माइक दबाएं और बोलें', listening: 'सुन रहा हूँ... बोलिए', speaking: 'AI बोल रहा है...', send: 'भेजें' },
   hinglish: { code: 'hi-IN', tx: 'hi', label: 'Hinglish (हिं + Eng)', short: 'Hinglish', welcome: 'Namaste! BS Sangnex AI Assistant mein aapka swagat hai. Aapko kaunsa product chahiye?', quantity: 'Bahut badhiya! Aapko iski kitni quantity chahiye? Jaise 100 pieces ya 500 kg.', city: 'Delivery kis city ya state mein chahiye?', name: 'Aapka shubh naam kya hai?', phone: 'Aapka WhatsApp ya mobile number bata dijiye taaki quotation bhej sakein.', done: 'Dhanyavaad! Aapki enquiry note ho gayi hai. Neeche button dabakar WhatsApp par bhej dijiye.', placeholder: 'Type karein ya Mic dabayein...', tapMic: 'Mic dabayein aur bolein', listening: 'Sun raha hoon... boliye', speaking: 'AI bol raha hai...', send: 'Send' },
@@ -17,6 +19,22 @@ const LANGUAGES = {
 };
 
 const STEPS = ['product', 'quantity', 'city', 'name', 'phone', 'done'];
+
+function mapLangCodeToKey(code) {
+  if (!code) return null;
+  const clean = String(code).toLowerCase();
+  if (clean.startsWith('hi')) return 'hi';
+  if (clean.startsWith('en')) return 'en';
+  if (clean.startsWith('ta')) return 'ta';
+  if (clean.startsWith('te')) return 'te';
+  if (clean.startsWith('kn')) return 'kn';
+  if (clean.startsWith('ml')) return 'ml';
+  if (clean.startsWith('mr')) return 'mr';
+  if (clean.startsWith('gu')) return 'gu';
+  if (clean.startsWith('bn')) return 'bn';
+  if (clean.startsWith('pa')) return 'pa';
+  return null;
+}
 
 async function translateText(text, sourceLangKey, targetLangKey) {
   const sl = LANGUAGES[sourceLangKey]?.tx || 'auto';
@@ -47,6 +65,13 @@ export default function VoiceAssistantPage() {
   const [micSupported, setMicSupported] = useState(true);
   const recognitionRef = useRef(null);
 
+  // Live Backend Seller Context (?seller=sharma-traders)
+  const [sellerId, setSellerId] = useState('');
+  const [sellerInfo, setSellerInfo] = useState(null);
+  const [crmSyncStatus, setCrmSyncStatus] = useState('idle'); // idle | saving | saved | error
+  const callStartedAtRef = useRef(0);
+  const messagesRef = useRef([]);
+
   // Enquiry mode
   const [lang, setLang] = useState('hi');
   const [started, setStarted] = useState(false);
@@ -72,13 +97,34 @@ export default function VoiceAssistantPage() {
   useEffect(() => { autoMicRef.current = autoMic; }, [autoMic]);
   useEffect(() => { langRef.current = lang; }, [lang]);
   useEffect(() => { stepIndexRef.current = stepIndex; }, [stepIndex]);
+  useEffect(() => { messagesRef.current = messages; }, [messages]);
   useEffect(() => { chatEndRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages]);
   useEffect(() => { txEndRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [txLogs]);
 
   useEffect(() => {
-    if (typeof window !== 'undefined' && !(window.SpeechRecognition || window.webkitSpeechRecognition)) {
+    if (typeof window === 'undefined') return;
+    if (!(window.SpeechRecognition || window.webkitSpeechRecognition)) {
       setMicSupported(false);
     }
+
+    // Read ?seller=ID from URL & load seller config from live Render backend
+    const params = new URLSearchParams(window.location.search);
+    const sid = (params.get('seller') || '').trim();
+    if (sid) {
+      setSellerId(sid);
+      setMode('enquiry');
+      fetch(`${VOICE_API_BASE}/api/voice/session?seller=${encodeURIComponent(sid)}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (data && data.company_name) {
+            setSellerInfo(data);
+            const mapped = mapLangCodeToKey(data.language);
+            if (mapped) setLang(mapped);
+          }
+        })
+        .catch(() => {});
+    }
+
     return () => stopAllAudio();
   }, []);
 
@@ -111,6 +157,40 @@ export default function VoiceAssistantPage() {
     window.speechSynthesis.speak(u);
   };
 
+  const saveCallToBackend = async (finalLead, finalMessages, activeLang) => {
+    if (!sellerId) return;
+    setCrmSyncStatus('saving');
+    try {
+      const durationSec = callStartedAtRef.current
+        ? Math.max(5, Math.round((Date.now() - callStartedAtRef.current) / 1000))
+        : 30;
+      const transcript = finalMessages.map((m) => ({
+        role: m.role === 'user' ? 'buyer' : 'ai',
+        text: m.text
+      }));
+      const resp = await fetch(`${VOICE_API_BASE}/api/voice/log-call`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          seller_id: sellerId,
+          caller_name: finalLead.name || 'Voice AI Caller',
+          caller_phone: finalLead.phone || '',
+          channel: 'web_ai',
+          duration_sec: durationSec,
+          buyer_lang: LANGUAGES[activeLang]?.tx || 'hi',
+          transcript
+        })
+      });
+      if (resp.ok) {
+        setCrmSyncStatus('saved');
+      } else {
+        setCrmSyncStatus('error');
+      }
+    } catch (_) {
+      setCrmSyncStatus('error');
+    }
+  };
+
   const startEnquiryMic = (overrideLang) => {
     if (typeof window === 'undefined') return;
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -134,11 +214,14 @@ export default function VoiceAssistantPage() {
   const startConversation = (selectedLang = lang) => {
     stopAllAudio();
     const cfg = LANGUAGES[selectedLang] || LANGUAGES.hi;
+    const welcomeText = sellerInfo?.greeting || cfg.welcome;
+    callStartedAtRef.current = Date.now();
+    setCrmSyncStatus('idle');
     setStarted(true);
     setStepIndex(0);
     setLead({ product: '', quantity: '', city: '', name: '', phone: '' });
-    setMessages([{ role: 'ai', text: cfg.welcome }]);
-    speakText(cfg.welcome, selectedLang, () => {
+    setMessages([{ role: 'ai', text: welcomeText }]);
+    speakText(welcomeText, selectedLang, () => {
       if (autoMicRef.current && stepIndexRef.current < 5) setTimeout(() => startEnquiryMic(langRef.current), 350);
     });
   };
@@ -149,13 +232,20 @@ export default function VoiceAssistantPage() {
     if (!text || cur >= 5) return;
     const activeLang = langRef.current;
     const cfg = LANGUAGES[activeLang] || LANGUAGES.hi;
-    setLead((prev) => ({ ...prev, [STEPS[cur]]: text }));
+    const updatedLead = { ...lead, [STEPS[cur]]: text };
+    setLead(updatedLead);
     const next = cur + 1;
     stepIndexRef.current = next;
     setStepIndex(next);
     const reply = next === 1 ? cfg.quantity : next === 2 ? cfg.city : next === 3 ? cfg.name : next === 4 ? cfg.phone : cfg.done;
-    setMessages((prev) => [...prev, { role: 'user', text }, { role: 'ai', text: reply }]);
+    const updatedMessages = [...messagesRef.current, { role: 'user', text }, { role: 'ai', text: reply }];
+    setMessages(updatedMessages);
     setInputText('');
+
+    if (next >= 5 && sellerId) {
+      saveCallToBackend(updatedLead, updatedMessages, activeLang);
+    }
+
     speakText(reply, activeLang, () => {
       if (autoMicRef.current && next < 5) setTimeout(() => startEnquiryMic(langRef.current), 350);
     });
@@ -203,7 +293,7 @@ export default function VoiceAssistantPage() {
 
   const cfg = LANGUAGES[lang] || LANGUAGES.hi;
   const isDone = stepIndex >= 5;
-  const enquiryWa = encodeURIComponent(`New Voice Enquiry (${cfg.label}):\nProduct: ${lead.product}\nQuantity: ${lead.quantity}\nCity: ${lead.city}\nName: ${lead.name}\nPhone: ${lead.phone}`);
+  const enquiryWa = encodeURIComponent(`New Voice Enquiry${sellerInfo?.company_name ? ` (${sellerInfo.company_name})` : ''} [${cfg.label}]:\nProduct: ${lead.product}\nQuantity: ${lead.quantity}\nCity: ${lead.city}\nName: ${lead.name}\nPhone: ${lead.phone}`);
   const txWa = encodeURIComponent(`BS Sangnex Translated Chat (${LANGUAGES[buyerLang].short} ↔ ${LANGUAGES[supplierLang].short}):\n\n` + txLogs.map((l) => `${l.speaker === 'buyer' ? 'Buyer' : 'Supplier'} (${LANGUAGES[l.fromKey].short}): ${l.original}\n→ ${LANGUAGES[l.toKey].short}: ${l.translated}`).join('\n\n'));
 
   return (
@@ -212,8 +302,12 @@ export default function VoiceAssistantPage() {
         <div className="bg-white rounded-2xl border border-slate-200 p-3 shadow-sm">
           <div className="flex items-center justify-between">
             <div>
-              <h1 className="text-base font-bold text-slate-900">BS Sangnex Voice AI</h1>
-              <p className="text-xs text-slate-500">11 Indian Languages • ₹0 Browser Voice</p>
+              <h1 className="text-base font-bold text-slate-900">
+                {sellerInfo?.company_name || 'BS Sangnex Voice AI'}
+              </h1>
+              <p className="text-xs text-slate-500">
+                {sellerInfo?.company_name ? 'Powered by BS Sangnex • 11 Languages' : '11 Indian Languages • ₹0 Browser Voice'}
+              </p>
             </div>
             {isSpeaking && (
               <button type="button" onClick={stopAllAudio} className="rounded-lg bg-red-100 px-2.5 py-1 text-xs font-semibold text-red-700">Stop Voice</button>
@@ -340,7 +434,14 @@ export default function VoiceAssistantPage() {
 
             {isDone && (
               <div className="bg-green-50 rounded-2xl border border-green-200 p-4 shadow-sm space-y-2">
-                <h2 className="text-sm font-bold text-green-900">Enquiry Summary</h2>
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="text-sm font-bold text-green-900">Enquiry Summary</h2>
+                  {sellerId && (
+                    <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${crmSyncStatus === 'saved' ? 'bg-emerald-200 text-emerald-900' : crmSyncStatus === 'saving' ? 'bg-blue-100 text-blue-800' : crmSyncStatus === 'error' ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-600'}`}>
+                      {crmSyncStatus === 'saved' ? '✓ Saved to CRM' : crmSyncStatus === 'saving' ? 'Saving...' : crmSyncStatus === 'error' ? 'Sync Pending' : ''}
+                    </span>
+                  )}
+                </div>
                 <div className="text-xs text-green-900 space-y-1">
                   <p><strong>Language:</strong> {cfg.label}</p>
                   <p><strong>Product:</strong> {lead.product}</p>
