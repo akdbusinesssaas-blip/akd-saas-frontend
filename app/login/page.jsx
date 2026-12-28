@@ -42,6 +42,7 @@ export default function LoginPage() {
   const [otpSent, setOtpSent] = useState(false);
   const [otpCode, setOtpCode] = useState('');
   const [otpRemaining, setOtpRemaining] = useState(MAX_OTP_PER_DAY);
+  const [linkSentOnce, setLinkSentOnce] = useState(false);
 
   const [loading, setLoading] = useState(false);
   const [msg, setMsg] = useState('');
@@ -190,15 +191,9 @@ export default function LoginPage() {
     if (error) {
       recordFailedAttempt(`Login link error: ${error.message}`);
     } else {
-      // Also count login-link click attempts if user has trouble opening the link
       setIsError(false);
+      setLinkSentOnce(true);
       setMsg('Login link sent! Please check your Gmail inbox (and Spam folder).');
-      const next = failedAttempts + 1;
-      setFailedAttempts(next);
-      saveLocalAttempts(next);
-      if (next >= MAX_ATTEMPTS_BEFORE_OTP) {
-        setShowOtpLogin(true);
-      }
     }
   }
 
@@ -301,7 +296,7 @@ export default function LoginPage() {
         <div className="text-center space-y-1">
           <h1 className="text-2xl font-bold text-blue-600">BS Sangnex AI CRM</h1>
           <p className="text-sm text-gray-500">
-            IndiaMART & TradeIndia Auto-Reply & Quotation Platform
+            IndiaMART &amp; TradeIndia Auto-Reply &amp; Quotation Platform
           </p>
         </div>
 
@@ -459,6 +454,28 @@ export default function LoginPage() {
           </button>
         </form>
 
+        {mode === 'login' && linkSentOnce && !showOtpLogin && (
+          <button
+            type="button"
+            onClick={() => {
+              const next = failedAttempts + 1;
+              setFailedAttempts(next);
+              saveLocalAttempts(next);
+              if (next >= MAX_ATTEMPTS_BEFORE_OTP) {
+                setShowOtpLogin(true);
+                setIsError(false);
+                setMsg('Email OTP login is now unlocked below.');
+              } else {
+                setIsError(false);
+                setMsg(`Please retry the login link once more (${next}/${MAX_ATTEMPTS_BEFORE_OTP} attempts before OTP unlocks).`);
+              }
+            }}
+            className="w-full text-center text-xs font-medium text-blue-600 hover:underline"
+          >
+            Didn&apos;t receive the login link?
+          </button>
+        )}
+
         {/* OTP Fallback — Unlocked strictly after 2 attempts, max 3 OTPs per day */}
         {mode === 'login' && showOtpLogin && (
           <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 space-y-3">
@@ -495,7 +512,7 @@ export default function LoginPage() {
                     disabled={loading || otpCode.length < 6}
                     className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold disabled:opacity-50"
                   >
-                    Verify OTP & Login
+                    Verify OTP &amp; Login
                   </button>
                   <button
                     type="button"
