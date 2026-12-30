@@ -5,19 +5,19 @@ import { supabase } from '@/lib/supabase';
 import UpgradeButton from '@/components/UpgradeButton';
 import PdfBrandingUploader from '@/components/PdfBrandingUploader';
 const UNIT_OPTIONS = ['kg', 'gm', 'mtr', 'pcs', 'box', 'ton', 'ltr', 'ft', 'roll', 'set', 'pkt'];
-const BRAND_FOOTER = 'âš¡ _Powered by BS Sangnex AI CRM_';
+const BRAND_FOOTER = '⚡ _Powered by BS Sangnex AI CRM_';
 const LANG_OPTIONS = [
-{ code: 'hi', label: 'Hindi (à¤¹à¤¿à¤¨à¥à¤¦à¥€)' },
+{ code: 'hi', label: 'Hindi (हिन्दी)' },
 { code: 'hinglish', label: 'Hinglish' },
 { code: 'en', label: 'English' },
-{ code: 'ta', label: 'Tamil (à®¤à®®à®¿à®´à¯)' },
-{ code: 'te', label: 'Telugu (à°¤à±†à°²à±à°—à±)' },
-{ code: 'kn', label: 'Kannada (à²•à²¨à³à²¨à²¡)' },
-{ code: 'ml', label: 'Malayalam (à´®à´²à´¯à´¾à´³à´‚)' },
-{ code: 'mr', label: 'Marathi (à¤®à¤°à¤¾à¤ à¥€)' },
-{ code: 'gu', label: 'Gujarati (àª—à«àªœàª°àª¾àª¤à«€)' },
-{ code: 'bn', label: 'Bengali (à¦¬à¦¾à¦‚à¦²à¦¾)' },
-{ code: 'pa', label: 'Punjabi (à¨ªà©°à¨œà¨¾à¨¬à©€)' },
+{ code: 'ta', label: 'Tamil (தமிழ்)' },
+{ code: 'te', label: 'Telugu (తెలుగు)' },
+{ code: 'kn', label: 'Kannada (ಕನ್ನಡ)' },
+{ code: 'ml', label: 'Malayalam (മലയാളം)' },
+{ code: 'mr', label: 'Marathi (मराठी)' },
+{ code: 'gu', label: 'Gujarati (ગુજરાતી)' },
+{ code: 'bn', label: 'Bengali (বাংলা)' },
+{ code: 'pa', label: 'Punjabi (ਪੰਜਾਬੀ)' },
 ];
 function langLabel(code) {
 const found = LANG_OPTIONS.find((l) => l.code === String(code || '').toLowerCase());
@@ -265,7 +265,7 @@ function prefillQuoteFromLead(lead) {
 setQuoteBuyerName(lead.buyer_name && lead.buyer_name !== 'WhatsApp Visitor' ? lead.buyer_name : '');
 setQuoteBuyerPhone(lead.buyer_phone || '');
 setQuoteBuyerEmail(lead.buyer_email || '');
-setQuoteActionMsg(`Loaded buyer from lead (${lead.product_name || 'Product'}) â€” select products below to generate a quotation.`);
+setQuoteActionMsg(`Loaded buyer from lead (${lead.product_name || 'Product'}) — select products below to generate a quotation.`);
 setActiveTab('quotation');
 }
 async function openBilingualReplyModal(lead) {
@@ -316,9 +316,9 @@ if (!res.ok) {
 throw new Error(data.error || 'Could not send reply. Check Meta WhatsApp Cloud API settings.');
 }
 if (data.mode === 'manual') {
-setReplyMsg(`âœ… Translated to ${langLabel(replyTargetLang)} (Manual Mode). Tap "Open in WhatsApp â†—" below to send.`);
+setReplyMsg(`✅ Translated to ${langLabel(replyTargetLang)} (Manual Mode). Tap "Open in WhatsApp ↗" below to send.`);
 } else {
-setReplyMsg(`âœ… Translated to ${langLabel(replyTargetLang)} and sent on WhatsApp!`);
+setReplyMsg(`✅ Translated to ${langLabel(replyTargetLang)} and sent on WhatsApp!`);
 }
 setReplyText('');
 await Promise.all([
@@ -383,7 +383,7 @@ setNewItem((prev) => ({
 specifications_text: data.specifications.join('\n'),
 gst_rate: prev.gst_rate === '' || prev.gst_rate == null ? String(data.suggested_gst_rate ?? 18) : prev.gst_rate,
 }));
-setCatalogMsg(`âœ¨ AI filled ${data.specifications.length} specifications. Review and tap "+ Add & Save Product".`);
+setCatalogMsg(`✨ AI filled ${data.specifications.length} specifications. Review and tap "+ Add & Save Product".`);
 } catch (err) {
 setCatalogMsg(`Error: ${err.message}`);
 } finally {
@@ -452,7 +452,7 @@ quoteBuyerCompany.trim() ? `Buyer: ${quoteBuyerCompany.trim()}` : '',
 `Base Total: Rs.${summaryBase.toFixed(2)}`,
 `Total GST: Rs.${summaryGst.toFixed(2)}`,
 `*Grand Total (Incl. GST): Rs.${summaryGrand.toFixed(2)}*`, '',
-pdfUrl ? `ðŸ“„ *Download Quotation PDF:* ${pdfUrl}` : '',
+pdfUrl ? `📄 *Download Quotation PDF:* ${pdfUrl}` : '',
 'Note: Loading / Forwarding / Transportation charges extra as actual.',
 supplierDetails.phone ? `Contact: ${supplierDetails.phone}` : '',
 ].filter((l) => l !== '').join('\n');
@@ -517,7 +517,7 @@ const a = document.createElement('a');
 a.href = url; a.download = filename;
 document.body.appendChild(a); a.click(); a.remove();
 window.URL.revokeObjectURL(url);
-setQuoteActionMsg('File sharing is not supported in this browser â€” PDF downloaded so you can attach it in WhatsApp.');
+setQuoteActionMsg('File sharing is not supported in this browser — PDF downloaded so you can attach it in WhatsApp.');
 }
 } catch (err) {
 if (err?.name !== 'AbortError') setQuoteActionMsg(`Error: ${err.message}`);
@@ -696,7 +696,7 @@ const isActiveTrial = client?.plan_tier === 'trial' && trialDaysLeft > 0;
 const canUseVoiceAI = isPaidPlan || isActiveTrial;
 const activeVoiceSlug = slugifyCompany(voiceSlug || companyName, client?.id);
 const voiceLinkUrl = `https://bssangnex.info/voice/?seller=${activeVoiceSlug}`;
-const voiceWaShareText = encodeURIComponent(`Namaste! Welcome to ${companyName || client?.company_name || 'our store'}. Give your enquiry by voice in 11 Indian languages:\n${voiceLinkUrl}\n\nâš¡ _Powered by BS Sangnex AI CRM_`);
+const voiceWaShareText = encodeURIComponent(`Namaste! Welcome to ${companyName || client?.company_name || 'our store'}. Give your enquiry by voice in 11 Indian languages:\n${voiceLinkUrl}\n\n⚡ _Powered by BS Sangnex AI CRM_`);
 const todayStr = new Date().toDateString();
 const todayISO = new Date().toLocaleDateString('en-CA');
 const todayLeadsCount = leads.filter((l) => new Date(l.created_at).toDateString() === todayStr).length;
@@ -762,7 +762,7 @@ return (
 </div>
 </div>
 <div className="flex items-center gap-1.5 shrink-0">
-<a href="/voice/" className="px-2.5 py-1.5 bg-emerald-600 text-white rounded-lg text-[11px] font-semibold hover:bg-emerald-700 whitespace-nowrap">ðŸŽ¤ Voice</a>
+<a href="/voice/" className="px-2.5 py-1.5 bg-emerald-600 text-white rounded-lg text-[11px] font-semibold hover:bg-emerald-700 whitespace-nowrap">🎤 Voice</a>
 <button type="button" onClick={() => setShowPlansModal(true)} className="px-2.5 py-1.5 border border-slate-200 text-slate-700 rounded-lg text-[11px] font-semibold hover:bg-slate-50">Plans</button>
 <button type="button" onClick={handleLogout} className="px-2.5 py-1.5 border border-slate-200 rounded-lg text-[11px] font-semibold text-slate-500 hover:bg-slate-50">Logout</button>
 </div>
@@ -772,7 +772,7 @@ return (
 <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
 <span className="truncate">{user.email}</span>
 <label className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-50 border border-slate-200 text-slate-700 font-semibold shrink-0">
-<span>ðŸŒ</span>
+<span>🌐</span>
 <select
 aria-label="My Preferred Language"
 value={preferredLanguage}
@@ -810,10 +810,10 @@ Settings
 <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-blue-950 text-white rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 shadow-sm border border-indigo-900/60">
 <div className="space-y-1">
 <span className="inline-block px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-300 text-[10px] font-bold tracking-wider uppercase border border-amber-400/30">
-New Year Offer Â· Till 15 Jan 2027
+New Year Offer · Till 15 Jan 2027
 </span>
 <div className="text-xs sm:text-sm text-slate-100">
-Basic <strong className="text-white">â‚¹999+GST</strong> <span className="line-through text-slate-400 text-[11px]">â‚¹1,499</span> Â· Pro <strong className="text-white">â‚¹1,999+GST</strong> <span className="line-through text-slate-400 text-[11px]">â‚¹2,999</span> + 11-Language Voice AI
+Basic <strong className="text-white">₹999+GST</strong> <span className="line-through text-slate-400 text-[11px]">₹1,499</span> · Pro <strong className="text-white">₹1,999+GST</strong> <span className="line-through text-slate-400 text-[11px]">₹2,999</span> + 11-Language Voice AI
 </div>
 </div>
 <div className="flex items-center gap-2 shrink-0 flex-wrap">
@@ -836,7 +836,7 @@ Basic <strong className="text-white">â‚¹999+GST</strong> <span className="li
 <div className="text-2xl font-extrabold text-blue-700 mt-1">{todayLeadsCount}</div>
 <div className="text-[10px] text-slate-400 mt-0.5">Tap to filter today</div>
 </div>
-<div className="w-8 h-8 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center text-sm shrink-0">âš¡</div>
+<div className="w-8 h-8 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center text-sm shrink-0">⚡</div>
 </button>
 <button type="button" onClick={() => setLeadViewFilter('replied')} className={`text-left bg-white rounded-2xl p-3.5 sm:p-4 shadow-sm hover:shadow transition flex items-start justify-between gap-2 border-2 ${leadViewFilter === 'replied' ? 'border-emerald-600 ring-2 ring-emerald-600/15' : 'border-slate-200/80'}`}>
 <div>
@@ -844,15 +844,15 @@ Basic <strong className="text-white">â‚¹999+GST</strong> <span className="li
 <div className="text-2xl font-extrabold text-emerald-600 mt-1">{sentRepliesCount}</div>
 <div className="text-[10px] text-slate-400 mt-0.5">Tap to view replied</div>
 </div>
-<div className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center text-sm shrink-0">âœ…</div>
+<div className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center text-sm shrink-0">✅</div>
 </button>
 <button type="button" onClick={() => setActiveTab('quotation')} className="text-left bg-white border-2 border-slate-200/80 rounded-2xl p-3.5 sm:p-4 shadow-sm hover:shadow hover:border-indigo-400 transition flex items-start justify-between gap-2">
 <div>
 <div className="text-[11px] font-semibold text-slate-500">Catalog Items</div>
 <div className="text-2xl font-extrabold text-slate-900 mt-1">{catalog.length}<span className="text-xs font-medium text-slate-400">/1000</span></div>
-<div className="text-[10px] text-indigo-600 font-semibold mt-0.5">Open Quotes â†’</div>
+<div className="text-[10px] text-indigo-600 font-semibold mt-0.5">Open Quotes →</div>
 </div>
-<div className="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center text-sm shrink-0">ðŸ“¦</div>
+<div className="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center text-sm shrink-0">📦</div>
 </button>
 <button type="button" onClick={() => setLeadViewFilter('all')} className={`text-left bg-white rounded-2xl p-3.5 sm:p-4 shadow-sm hover:shadow transition flex items-start justify-between gap-2 border-2 ${leadViewFilter === 'all' ? 'border-slate-900 ring-2 ring-slate-900/10' : 'border-slate-200/80'}`}>
 <div>
@@ -860,7 +860,7 @@ Basic <strong className="text-white">â‚¹999+GST</strong> <span className="li
 <div className="text-2xl font-extrabold text-slate-900 mt-1">{leads.length}</div>
 <div className="text-[10px] text-slate-400 mt-0.5">Tap to view all</div>
 </div>
-<div className="w-8 h-8 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center text-sm shrink-0">ðŸ‘¥</div>
+<div className="w-8 h-8 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center text-sm shrink-0">👥</div>
 </button>
 </div>
 
@@ -887,7 +887,7 @@ className={`px-3 py-1.5 rounded-full text-[11px] font-bold whitespace-nowrap bor
 {/* Unified Compact Search + Filter + Add Lead Toolbar */}
 <div className="bg-white border border-slate-200/80 rounded-2xl p-3 shadow-sm flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center">
 <div className="relative flex-1">
-<span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs">ðŸ”</span>
+<span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs">🔍</span>
 <input
 type="text"
 placeholder="Search buyer, phone, product, or notes..."
@@ -909,7 +909,7 @@ className="flex-1 sm:flex-none px-3 py-2 border border-slate-200 rounded-xl text
 + Add Lead
 </button>
 <button type="button" title="Refresh Leads" onClick={() => loadLeads(client.id)} className="px-3 py-2 border border-slate-200 bg-slate-50 text-slate-700 text-xs font-bold rounded-xl hover:bg-slate-100 whitespace-nowrap">
-â†»
+↻
 </button>
 </div>
 </div>
@@ -962,20 +962,20 @@ return (
 
 <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
 <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border font-bold ${lead.reply_status === 'sent' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : lead.reply_status === 'failed' ? 'bg-red-50 text-red-700 border-red-200' : 'bg-amber-50 text-amber-800 border-amber-200'}`}>
-{lead.reply_status === 'sent' ? 'âœ… Reply: Done' : lead.reply_status === 'failed' ? 'âš ï¸ Reply: Failed' : 'â³ Reply: Pending'}
+{lead.reply_status === 'sent' ? '✅ Reply: Done' : lead.reply_status === 'failed' ? '⚠️ Reply: Failed' : '⏳ Reply: Pending'}
 </span>
 <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border font-bold ${lead.quote_sent ? 'bg-blue-50 text-blue-700 border-blue-200' : 'bg-slate-50 text-slate-600 border-slate-200'}`}>
-{lead.quote_sent ? 'ðŸ“„ Quote: Sent' : 'ðŸ“„ Quote: Pending'}
+{lead.quote_sent ? '📄 Quote: Sent' : '📄 Quote: Pending'}
 </span>
 <button type="button" onClick={() => openEditLeadModal(lead)} className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border font-bold ${lead.next_follow_up && String(lead.next_follow_up).slice(0, 10) <= todayISO ? 'bg-rose-50 text-rose-700 border-rose-200' : lead.next_follow_up ? 'bg-indigo-50 text-indigo-700 border-indigo-200' : 'bg-slate-50 text-slate-500 border-slate-200'}`}>
-{lead.next_follow_up ? `ðŸ“… Follow-Up: ${formatFollowUp(lead.next_follow_up)}` : 'ðŸ“… Set Follow-Up'}
+{lead.next_follow_up ? `📅 Follow-Up: ${formatFollowUp(lead.next_follow_up)}` : '📅 Set Follow-Up'}
 </button>
 </div>
 <div className="text-[10px] text-slate-400">Added: {new Date(lead.created_at).toLocaleString('en-IN')}</div>
 
 <div className="space-y-2 pt-1 border-t border-slate-100">
 <div className="grid grid-cols-2 gap-2">
-<button type="button" onClick={() => openBilingualReplyModal(lead)} className="py-2 bg-indigo-600 text-white rounded-xl text-xs font-bold hover:bg-indigo-700">ðŸŒ AI Reply</button>
+<button type="button" onClick={() => openBilingualReplyModal(lead)} className="py-2 bg-indigo-600 text-white rounded-xl text-xs font-bold hover:bg-indigo-700">🌐 AI Reply</button>
 <button type="button" onClick={() => openWhatsAppChat(lead.buyer_phone, leadMsg(lead))} className="py-2 bg-emerald-600 text-white rounded-xl text-xs font-bold hover:bg-emerald-700">WhatsApp</button>
 </div>
 <div className="grid grid-cols-3 gap-2">
@@ -1021,7 +1021,7 @@ return (
 <span>{lead.buyer_name || 'Buyer'}</span>
 {lead.buyer_lang && (
 <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 text-[10px] font-bold">
-ðŸŒ {langLabel(lead.buyer_lang)}
+🌐 {langLabel(lead.buyer_lang)}
 </span>
 )}
 </div>
@@ -1079,9 +1079,9 @@ Manual Mode
 <div className="space-y-4">
 <div className="p-4 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900 space-y-1">
 <div className="font-bold">Auto Quotation Rules:</div>
-<div>â€¢ You can add up to <strong>1,000 Products</strong> with up to <strong>50 Specifications</strong> each.</div>
-<div>â€¢ Set a custom <strong>GST %</strong> per product (defaults to <strong>18% GST</strong> if left blank).</div>
-<div>â€¢ Every quotation includes: <strong>Loading / Forwarding / Transportation charges extra as actual.</strong></div>
+<div>• You can add up to <strong>1,000 Products</strong> with up to <strong>50 Specifications</strong> each.</div>
+<div>• Set a custom <strong>GST %</strong> per product (defaults to <strong>18% GST</strong> if left blank).</div>
+<div>• Every quotation includes: <strong>Loading / Forwarding / Transportation charges extra as actual.</strong></div>
 </div>
 <div className="p-4 bg-white border border-slate-200 rounded-xl space-y-3 shadow-sm">
 <div className="flex items-center justify-between gap-2">
@@ -1107,7 +1107,7 @@ setSupplierDetails={setSupplierDetails}
 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
 <input type="text" placeholder="Product Name (e.g. Corrugated Box)" value={newItem.product_name} onChange={(e) => setNewItem({ ...newItem, product_name: e.target.value })} className="p-2.5 border rounded-lg text-sm" />
 <div className="grid grid-cols-3 gap-2">
-<input type="number" placeholder="Base Price (â‚¹)" value={newItem.price} onChange={(e) => setNewItem({ ...newItem, price: e.target.value })} className="p-2.5 border rounded-lg text-sm" />
+<input type="number" placeholder="Base Price (₹)" value={newItem.price} onChange={(e) => setNewItem({ ...newItem, price: e.target.value })} className="p-2.5 border rounded-lg text-sm" />
 <input type="number" min="0" max="100" step="0.01" placeholder="GST % (18)" value={newItem.gst_rate} onChange={(e) => setNewItem({ ...newItem, gst_rate: e.target.value })} className="p-2.5 border rounded-lg text-sm" />
 <select value={newItem.unit} onChange={(e) => setNewItem({ ...newItem, unit: e.target.value })} className="p-2.5 border rounded-lg text-sm bg-white">
 {UNIT_OPTIONS.map((u) => <option key={u} value={u}>{u}</option>)}
@@ -1119,7 +1119,7 @@ setSupplierDetails={setSupplierDetails}
 <label className="text-xs font-medium text-slate-600">Specifications (1 per line)</label>
 <div className="flex items-center gap-2">
 <button type="button" disabled={aiSpecsLoading || !newItem.product_name.trim()} onClick={handleAiFillSpecs} className="px-2.5 py-1 bg-indigo-600 text-white text-[11px] font-semibold rounded-md hover:bg-indigo-700 disabled:opacity-50">
-{aiSpecsLoading ? 'Generating...' : 'âœ¨ AI Auto-Fill Specs'}
+{aiSpecsLoading ? 'Generating...' : '✨ AI Auto-Fill Specs'}
 </button>
 <span className={`text-xs font-semibold ${parsedSpecs.length > 50 ? 'text-red-600' : 'text-slate-500'}`}>{parsedSpecs.length}/50 Specs</span>
 </div>
@@ -1158,12 +1158,12 @@ return (
 <td className="p-3"><input type="checkbox" checked={isChecked} onChange={() => toggleSelectItem(itemId)} /></td>
 <td className="p-3">
 <div className="font-semibold text-slate-900">{item.product_name}</div>
-<div className="text-xs text-slate-500">{specsList.length > 0 ? `${specsList.length} Specs: ${specsList.slice(0, 3).join(' â€¢ ')}${specsList.length > 3 ? '...' : ''}` : '-'}</div>
+<div className="text-xs text-slate-500">{specsList.length > 0 ? `${specsList.length} Specs: ${specsList.slice(0, 3).join(' • ')}${specsList.length > 3 ? '...' : ''}` : '-'}</div>
 </td>
 <td className="p-3"><input type="number" min="1" value={qty} onChange={(e) => updateItemQty(itemId, e.target.value)} className="w-16 p-1.5 border rounded text-xs" /></td>
 <td className="p-3 text-xs">
-<div>â‚¹{item.price} / {item.unit} ({gstRate}% GST)</div>
-<div className="text-emerald-700 font-semibold">Total: â‚¹{unitRateWithGst.toFixed(2)} / {item.unit}</div>
+<div>₹{item.price} / {item.unit} ({gstRate}% GST)</div>
+<div className="text-emerald-700 font-semibold">Total: ₹{unitRateWithGst.toFixed(2)} / {item.unit}</div>
 </td>
 <td className="p-3"><button type="button" disabled={savingCatalog} onClick={() => handleRemoveCatalogItem(idx, itemId)} className="text-xs text-red-600 hover:underline disabled:opacity-50">Remove</button></td>
 </tr>
@@ -1177,9 +1177,9 @@ return (
 <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b pb-3">
 <div className="text-sm font-semibold text-slate-900">Buyer Details &amp; Quotation ({selectedItems.length} Selected)</div>
 <div className="flex flex-wrap gap-3 text-xs">
-<span>Base: <strong>â‚¹{summaryBase.toFixed(2)}</strong></span>
-<span>GST: <strong>â‚¹{summaryGst.toFixed(2)}</strong></span>
-<span className="text-emerald-700 font-bold">Grand Total: â‚¹{summaryGrand.toFixed(2)}</span>
+<span>Base: <strong>₹{summaryBase.toFixed(2)}</strong></span>
+<span>GST: <strong>₹{summaryGst.toFixed(2)}</strong></span>
+<span className="text-emerald-700 font-bold">Grand Total: ₹{summaryGrand.toFixed(2)}</span>
 </div>
 </div>
 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1193,7 +1193,7 @@ return (
 <button type="button" disabled={quoteBusy || selectedItems.length === 0} onClick={() => handleGenerateQuotation(false)} className="px-4 py-2 bg-slate-900 text-white text-xs font-semibold rounded-lg disabled:opacity-50">{quoteBusy ? 'Please wait...' : 'Download PDF Quotation'}</button>
 <button type="button" disabled={quoteBusy || selectedItems.length === 0} onClick={() => handleGenerateQuotation(true)} className="px-4 py-2 bg-emerald-600 text-white text-xs font-semibold rounded-lg disabled:opacity-50">{quoteBusy ? 'Sending...' : 'Send Email (Buyer + Supplier)'}</button>
 <button type="button" disabled={quoteBusy || selectedItems.length === 0} onClick={handleSendQuotationWhatsApp} className="px-4 py-2 bg-green-600 text-white text-xs font-semibold rounded-lg hover:bg-green-700 disabled:opacity-50">WhatsApp (Text + PDF Link)</button>
-<button type="button" disabled={quoteBusy || selectedItems.length === 0} onClick={handleSharePdfWhatsApp} className="px-4 py-2 bg-teal-600 text-white text-xs font-semibold rounded-lg hover:bg-teal-700 disabled:opacity-50">Share PDF File â†—</button>
+<button type="button" disabled={quoteBusy || selectedItems.length === 0} onClick={handleSharePdfWhatsApp} className="px-4 py-2 bg-teal-600 text-white text-xs font-semibold rounded-lg hover:bg-teal-700 disabled:opacity-50">Share PDF File ↗</button>
 {quoteActionMsg && <span className="text-xs font-medium text-blue-700">{quoteActionMsg}</span>}
 </div>
 </div>
@@ -1204,9 +1204,9 @@ return (
 <div className="p-4 border-2 border-teal-500 rounded-xl bg-teal-50/60 space-y-3">
 <div className="flex flex-wrap items-center justify-between gap-2">
 <h3 className="font-semibold text-teal-900">BS SANGNEX Seller Portal API Integration</h3>
-<a href="https://seller.bssangnex.com" target="_blank" rel="noopener noreferrer" className="text-xs font-semibold text-indigo-700 hover:underline">Open Seller Portal â†—</a>
+<a href="https://seller.bssangnex.com" target="_blank" rel="noopener noreferrer" className="text-xs font-semibold text-indigo-700 hover:underline">Open Seller Portal ↗</a>
 </div>
-<p className="text-xs text-slate-700">Copy this API Key &amp; Webhook URL into <strong>seller.bssangnex.com â†’ Settings â†’ Account Settings â†’ BS Sangnex AI CRM API Integration</strong>:</p>
+<p className="text-xs text-slate-700">Copy this API Key &amp; Webhook URL into <strong>seller.bssangnex.com → Settings → Account Settings → BS Sangnex AI CRM API Integration</strong>:</p>
 <div className="space-y-1">
 <label className="text-[11px] font-semibold text-slate-700">CRM API Key (x-api-key)</label>
 <div className="flex gap-2">
@@ -1228,11 +1228,11 @@ return (
 <div className="flex items-center gap-2">
 <h3 className={`font-semibold ${canUseVoiceAI ? 'text-purple-950' : 'text-slate-700'}`}>Voice AI Calling Link (11 Languages)</h3>
 <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${client?.plan_tier === 'pro' ? 'bg-emerald-100 text-emerald-800' : client?.plan_tier === 'basic' ? 'bg-blue-100 text-blue-800' : isActiveTrial ? 'bg-amber-100 text-amber-800' : 'bg-slate-200 text-slate-600'}`}>
-{client?.plan_tier === 'pro' ? 'PRO' : client?.plan_tier === 'basic' ? 'BASIC' : isActiveTrial ? `TRIAL Â· ${trialDaysLeft}d left` : 'LOCKED'}
+{client?.plan_tier === 'pro' ? 'PRO' : client?.plan_tier === 'basic' ? 'BASIC' : isActiveTrial ? `TRIAL · ${trialDaysLeft}d left` : 'LOCKED'}
 </span>
 </div>
 {canUseVoiceAI && (
-<a href={voiceLinkUrl} target="_blank" rel="noopener noreferrer" className="text-xs font-semibold text-purple-700 hover:underline">Open Voice AI â†—</a>
+<a href={voiceLinkUrl} target="_blank" rel="noopener noreferrer" className="text-xs font-semibold text-purple-700 hover:underline">Open Voice AI ↗</a>
 )}
 </div>
 {canUseVoiceAI ? (
@@ -1254,16 +1254,16 @@ return (
 <div className="space-y-1">
 <label className="text-[11px] font-semibold text-slate-700">Default Voice Language</label>
 <select value={voiceLang} onChange={(e) => setVoiceLang(e.target.value)} className="w-full p-2 border border-purple-200 rounded-lg text-xs bg-white font-medium">
-<option value="hi-IN">Hindi (à¤¹à¤¿à¤¨à¥à¤¦à¥€)</option>
+<option value="hi-IN">Hindi (हिन्दी)</option>
 <option value="en-IN">English (India)</option>
-<option value="mr-IN">Marathi (à¤®à¤°à¤¾à¤ à¥€)</option>
-<option value="gu-IN">Gujarati (àª—à«àªœàª°àª¾àª¤à«€)</option>
-<option value="ta-IN">Tamil (à®¤à®®à®¿à®´à¯)</option>
-<option value="te-IN">Telugu (à°¤à±†à°²à±à°—à±)</option>
-<option value="kn-IN">Kannada (à²•à²¨à³à²¨à²¡)</option>
-<option value="ml-IN">Malayalam (à´®à´²à´¯à´¾à´³à´‚)</option>
-<option value="bn-IN">Bengali (à¦¬à¦¾à¦‚à¦²à¦¾)</option>
-<option value="pa-IN">Punjabi (à¨ªà©°à¨œà¨¾à¨¬à©€)</option>
+<option value="mr-IN">Marathi (मराठी)</option>
+<option value="gu-IN">Gujarati (ગુજરાતી)</option>
+<option value="ta-IN">Tamil (தமிழ்)</option>
+<option value="te-IN">Telugu (తెలుగు)</option>
+<option value="kn-IN">Kannada (ಕನ್ನಡ)</option>
+<option value="ml-IN">Malayalam (മലയാളം)</option>
+<option value="bn-IN">Bengali (বাংলা)</option>
+<option value="pa-IN">Punjabi (ਪੰਜਾਬੀ)</option>
 </select>
 </div>
 </div>
@@ -1285,7 +1285,7 @@ return (
 </div>
 <div className="p-4 border border-blue-200 rounded-xl bg-blue-50/50 space-y-2">
 <h3 className="font-semibold">1. IndiaMART Push API Webhook URL</h3>
-<p className="text-xs text-slate-600">Paste this URL in IndiaMART Seller Panel (Lead Manager â†’ Push API):</p>
+<p className="text-xs text-slate-600">Paste this URL in IndiaMART Seller Panel (Lead Manager → Push API):</p>
 <div className="flex gap-2">
 <input type="text" readOnly value={imWebhookUrl} className="w-full p-2 text-xs bg-white border rounded-lg font-mono" />
 <button type="button" onClick={() => navigator.clipboard.writeText(imWebhookUrl)} className="px-3 py-2 bg-slate-800 text-white text-xs rounded-lg shrink-0">Copy</button>
@@ -1307,7 +1307,7 @@ return (
 <div className="flex flex-wrap items-center justify-between gap-2">
 <div>
 <h3 className="font-semibold text-indigo-950">3. Meta WhatsApp Cloud API &amp; Auto-Translation</h3>
-<p className="text-[11px] text-slate-600">Buyers can message in any language â€” replies are translated into your preferred language.</p>
+<p className="text-[11px] text-slate-600">Buyers can message in any language — replies are translated into your preferred language.</p>
 </div>
 <label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" checked={waCreds.is_enabled} onChange={(e) => setWaCreds({ ...waCreds, is_enabled: e.target.checked })} /> Enable Auto-Reply</label>
 </div>
@@ -1354,10 +1354,10 @@ className="w-full sm:w-64 p-2 border border-indigo-200 rounded-lg text-sm bg-whi
 <div className="flex items-start justify-between gap-2 border-b pb-3">
 <div>
 <h2 className="text-base font-bold text-slate-900">
-ðŸŒ 2-Way AI WhatsApp Reply â€” {replyLead.buyer_name || 'Buyer'}
+🌐 2-Way AI WhatsApp Reply — {replyLead.buyer_name || 'Buyer'}
 </h2>
 <p className="text-xs text-slate-500">
-{replyLead.buyer_phone || 'No phone'} Â· Product: {replyLead.product_name || '-'}
+{replyLead.buyer_phone || 'No phone'} · Product: {replyLead.product_name || '-'}
 </p>
 </div>
 <button onClick={() => setReplyLead(null)} className="px-2.5 py-1 bg-slate-100 rounded-lg text-xs font-semibold">Close</button>
@@ -1381,7 +1381,7 @@ const isOut = m.direction === 'outbound';
 return (
 <div key={m.id} className={`p-2 rounded-lg text-xs ${isOut ? 'bg-indigo-600 text-white ml-6' : 'bg-white border border-slate-200 mr-6'}`}>
 <div className="font-semibold text-[10px] opacity-80 mb-0.5">
-{isOut ? `You (${langLabel(preferredLanguage)} â†’ ${langLabel(m.buyer_lang)})` : `Buyer (${langLabel(m.buyer_lang)})`}
+{isOut ? `You (${langLabel(preferredLanguage)} → ${langLabel(m.buyer_lang)})` : `Buyer (${langLabel(m.buyer_lang)})`}
 </div>
 <div>
 {isOut
@@ -1418,7 +1418,7 @@ className="p-1.5 border rounded-lg text-xs bg-white font-semibold"
 <textarea
 rows={3}
 required
-placeholder={`Type your reply in ${langLabel(preferredLanguage)} â€” AI will translate it to ${langLabel(replyTargetLang)}...`}
+placeholder={`Type your reply in ${langLabel(preferredLanguage)} — AI will translate it to ${langLabel(replyTargetLang)}...`}
 value={replyText}
 onChange={(e) => setReplyText(e.target.value)}
 className="w-full p-2.5 border border-slate-300 rounded-xl text-sm"
@@ -1432,8 +1432,8 @@ type="button"
 onClick={() => openWhatsAppChat(replyLead.buyer_phone, replyTranslated)}
 className="text-[11px] font-bold text-green-700 underline"
 >
-<span className="sm:hidden">Open in WhatsApp â†—</span>
-<span className="hidden sm:inline">Open in WhatsApp (wa.me) â†—</span>
+<span className="sm:hidden">Open in WhatsApp ↗</span>
+<span className="hidden sm:inline">Open in WhatsApp (wa.me) ↗</span>
 </button>
 </div>
 )}
@@ -1470,41 +1470,41 @@ className="px-3.5 py-2.5 bg-green-600 text-white rounded-xl text-xs font-bold ho
 <div className="flex items-center justify-between border-b pb-3">
 <div>
 <h2 className="text-lg font-bold text-slate-900">Plans &amp; New Year 2027 Offer</h2>
-<p className="text-xs text-amber-700 font-medium">33% OFF â€” Valid till 15 Jan 2027</p>
+<p className="text-xs text-amber-700 font-medium">33% OFF — Valid till 15 Jan 2027</p>
 </div>
 <button onClick={() => setShowPlansModal(false)} className="px-3 py-1 bg-slate-100 rounded-lg text-sm">Close</button>
 </div>
 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
 <div className="p-4 border rounded-xl bg-amber-50/60 space-y-2">
 <div className="font-bold text-amber-800">7 Days Free Trial</div>
-<div className="text-2xl font-bold">â‚¹0</div>
+<div className="text-2xl font-bold">₹0</div>
 <ul className="text-xs text-slate-700 space-y-1">
-<li>â€¢ 1 User Seat</li>
-<li>â€¢ IndiaMART / BS SANGNEX Sync</li>
-<li>â€¢ Gemini AI Auto-Reply</li>
-<li>â€¢ Voice AI Demo</li>
+<li>• 1 User Seat</li>
+<li>• IndiaMART / BS SANGNEX Sync</li>
+<li>• Gemini AI Auto-Reply</li>
+<li>• Voice AI Demo</li>
 </ul>
 </div>
 <div className="p-4 border rounded-xl bg-blue-50/50 space-y-2">
 <div className="font-bold text-blue-800">Basic Plan (33% OFF)</div>
-<div className="text-xs text-slate-400 line-through">â‚¹1,499 + 18% GST/mo</div>
-<div className="text-2xl font-bold">â‚¹999<span className="text-xs font-normal"> + GST/mo</span></div>
+<div className="text-xs text-slate-400 line-through">₹1,499 + 18% GST/mo</div>
+<div className="text-2xl font-bold">₹999<span className="text-xs font-normal"> + GST/mo</span></div>
 <ul className="text-xs text-slate-700 space-y-1">
-<li>â€¢ 1 User Seat</li>
-<li>â€¢ IndiaMART + TradeIndia + BS SANGNEX</li>
-<li>â€¢ GST PDF Auto-Quotations</li>
-<li>â€¢ 1-Click WhatsApp &amp; Email</li>
+<li>• 1 User Seat</li>
+<li>• IndiaMART + TradeIndia + BS SANGNEX</li>
+<li>• GST PDF Auto-Quotations</li>
+<li>• 1-Click WhatsApp &amp; Email</li>
 </ul>
 </div>
 <div className="p-4 border-2 border-emerald-500 rounded-xl bg-emerald-50/50 space-y-2">
 <div className="font-bold text-emerald-800">Pro Plan (Best Value)</div>
-<div className="text-xs text-slate-400 line-through">â‚¹2,999 + 18% GST/mo</div>
-<div className="text-2xl font-bold">â‚¹1,999<span className="text-xs font-normal"> + GST/mo</span></div>
+<div className="text-xs text-slate-400 line-through">₹2,999 + 18% GST/mo</div>
+<div className="text-2xl font-bold">₹1,999<span className="text-xs font-normal"> + GST/mo</span></div>
 <ul className="text-xs text-slate-700 space-y-1">
-<li>â€¢ Up to 5 Team Seats</li>
-<li>â€¢ Everything in Basic Plan</li>
-<li>â€¢ Unlimited 11-Language Voice AI</li>
-<li>â€¢ 2-Way Live Translator &amp; Priority Support</li>
+<li>• Up to 5 Team Seats</li>
+<li>• Everything in Basic Plan</li>
+<li>• Unlimited 11-Language Voice AI</li>
+<li>• 2-Way Live Translator &amp; Priority Support</li>
 </ul>
 </div>
 </div>
@@ -1517,7 +1517,7 @@ className="px-3.5 py-2.5 bg-green-600 text-white rounded-xl text-xs font-bold ho
 <div className="bg-white rounded-2xl max-w-md w-full p-5 space-y-4 shadow-xl max-h-[92vh] overflow-y-auto">
 <div className="flex items-center justify-between">
 <h3 className="text-lg font-bold text-slate-900">{editingLeadId ? 'Edit Lead' : 'Add Manual Lead'}</h3>
-<button type="button" onClick={() => setLeadModalOpen(false)} className="text-slate-400 hover:text-slate-700 text-xl font-bold">âœ•</button>
+<button type="button" onClick={() => setLeadModalOpen(false)} className="text-slate-400 hover:text-slate-700 text-xl font-bold">✕</button>
 </div>
 <form onSubmit={handleSaveManualLead} className="space-y-3">
 <div>
@@ -1608,7 +1608,7 @@ className="w-4 h-4 accent-blue-600"
 <div className="flex items-start justify-between gap-2 border-b pb-2.5">
 <div>
 <h2 className="text-base font-bold text-slate-900">Voice AI Transcript</h2>
-<p className="text-xs text-slate-500">{transcriptLead.buyer_name || 'Caller'} Â· {transcriptLead.buyer_phone || '-'}</p>
+<p className="text-xs text-slate-500">{transcriptLead.buyer_name || 'Caller'} · {transcriptLead.buyer_phone || '-'}</p>
 </div>
 <button type="button" onClick={() => setTranscriptLead(null)} className="px-2.5 py-1 bg-slate-100 rounded-lg text-xs font-semibold">Close</button>
 </div>
@@ -1623,7 +1623,7 @@ className="w-4 h-4 accent-blue-600"
 <div className="space-y-3">
 <div className="p-2.5 rounded-xl bg-purple-50 border border-purple-200 text-xs space-y-1">
 <p className="font-semibold text-purple-900">{transcriptData.summary}</p>
-<p className="text-[11px] text-purple-700 uppercase">{transcriptData.channel || 'web_ai'} Â· {transcriptData.duration_sec || 0}s</p>
+<p className="text-[11px] text-purple-700 uppercase">{transcriptData.channel || 'web_ai'} · {transcriptData.duration_sec || 0}s</p>
 </div>
 <div className="space-y-2 max-h-[45vh] overflow-y-auto">
 {Array.isArray(transcriptData.transcript) && transcriptData.transcript.length > 0 ? (
@@ -1651,7 +1651,7 @@ transcriptData.transcript.map((m, idx) => (
 <div className="flex items-start justify-between gap-2 border-b pb-2.5">
 <div>
 <h2 className="text-base font-bold text-slate-900">Quick WhatsApp Templates</h2>
-<p className="text-xs text-slate-500">{waTplLead.buyer_name || 'Buyer'} Â· {waTplLead.buyer_phone || '-'}</p>
+<p className="text-xs text-slate-500">{waTplLead.buyer_name || 'Buyer'} · {waTplLead.buyer_phone || '-'}</p>
 </div>
 <button type="button" onClick={() => setWaTplLead(null)} className="px-2.5 py-1 bg-slate-100 rounded-lg text-xs font-semibold">Close</button>
 </div>
