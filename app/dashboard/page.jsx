@@ -1703,9 +1703,6 @@ Send on WhatsApp
 )}
 <footer className="pt-4 pb-2 text-center text-[11px] text-slate-400 flex flex-wrap items-center justify-center gap-3">
 <span>© {new Date().getFullYear()} BS Sangnex AI CRM</span>
-<a href="/privacy" className="hover:text-slate-600 underline">Privacy Policy</a>
-<a href="/terms" className="hover:text-slate-600 underline">Terms &amp; Conditions</a>
-<a href="/refund" className="hover:text-slate-600 underline">Refund Policy</a>
 </footer>
 </div>
 </div>
