@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
 import UpgradeButton from '@/components/UpgradeButton';
 import PdfBrandingUploader from '@/components/PdfBrandingUploader';
+import CoreCrmWorkspace from '@/components/CoreCrmWorkspace';
 const UNIT_OPTIONS = ['kg', 'gm', 'mtr', 'pcs', 'box', 'ton', 'ltr', 'ft', 'roll', 'set', 'pkt'];
 const BRAND_FOOTER = '⚡ _Powered by BS Sangnex AI CRM_';
 const LANG_OPTIONS = [
@@ -787,14 +788,17 @@ className="bg-transparent text-[11px] font-semibold text-slate-700 focus:outline
 </div>
 
 {/* Single-Row 3-Column Segmented Tab Bar */}
-<div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 rounded-xl">
-<button type="button" onClick={() => setActiveTab('leads')} className={`py-2 px-2 rounded-lg text-xs font-bold transition text-center whitespace-nowrap ${activeTab === 'leads' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>
+<div className="grid grid-cols-4 gap-1 p-1 bg-slate-100 rounded-xl">
+<button type="button" onClick={() => setActiveTab('leads')} className={`py-2 px-1.5 rounded-lg text-[11px] sm:text-xs font-bold transition text-center whitespace-nowrap ${activeTab === 'leads' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>
 Leads <span className="ml-0.5 text-[10px] font-semibold opacity-75">({leads.length})</span>
 </button>
-<button type="button" onClick={() => setActiveTab('quotation')} className={`py-2 px-2 rounded-lg text-xs font-bold transition text-center whitespace-nowrap ${activeTab === 'quotation' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>
+<button type="button" onClick={() => setActiveTab('quotation')} className={`py-2 px-1.5 rounded-lg text-[11px] sm:text-xs font-bold transition text-center whitespace-nowrap ${activeTab === 'quotation' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>
 Quotes <span className="ml-0.5 text-[10px] font-semibold opacity-75">({catalog.length})</span>
 </button>
-<button type="button" onClick={() => setActiveTab('settings')} className={`py-2 px-2 rounded-lg text-xs font-bold transition text-center whitespace-nowrap ${activeTab === 'settings' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>
+<button type="button" onClick={() => setActiveTab('crm')} className={`py-2 px-1.5 rounded-lg text-[11px] sm:text-xs font-bold transition text-center whitespace-nowrap ${activeTab === 'crm' ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>
+CRM Pro
+</button>
+<button type="button" onClick={() => setActiveTab('settings')} className={`py-2 px-1.5 rounded-lg text-[11px] sm:text-xs font-bold transition text-center whitespace-nowrap ${activeTab === 'settings' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>
 Settings
 </button>
 </div>
@@ -1198,6 +1202,9 @@ return (
 </div>
 </div>
 </div>
+) : activeTab === 'crm' ? (
+/* ================= CORE CRM PRO TAB ================= */
+<CoreCrmWorkspace clientId={client?.id} leads={leads} />
 ) : (
 /* ================= SETTINGS TAB ================= */
 <form onSubmit={handleSaveSettings} className="space-y-5">
@@ -1673,6 +1680,12 @@ Send on WhatsApp
 </div>
 </div>
 )}
+<footer className="pt-4 pb-2 text-center text-[11px] text-slate-400 flex flex-wrap items-center justify-center gap-3">
+<span>© {new Date().getFullYear()} BS Sangnex AI CRM</span>
+<a href="/privacy" className="hover:text-slate-600 underline">Privacy Policy</a>
+<a href="/terms" className="hover:text-slate-600 underline">Terms &amp; Conditions</a>
+<a href="/refund" className="hover:text-slate-600 underline">Refund Policy</a>
+</footer>
 </div>
 </div>
 );
