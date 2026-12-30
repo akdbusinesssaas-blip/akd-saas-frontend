@@ -55,6 +55,8 @@ const [loading, setLoading] = useState(true);
 const [saving, setSaving] = useState(false);
 const [statusMsg, setStatusMsg] = useState('');
 const [showPlansModal, setShowPlansModal] = useState(false);
+const [crmFeatures, setCrmFeatures] = useState(null);
+const [showCrmTab, setShowCrmTab] = useState(false);
 const [companyName, setCompanyName] = useState('');
 const [aiContext, setAiContext] = useState('');
 const [preferredLanguage, setPreferredLanguage] = useState('hi');
@@ -124,6 +126,23 @@ if (clientRow.plan_tier === 'basic' || clientRow.plan_tier === 'trial') {
 await supabase.auth.signOut({ scope: 'others' });
 }
 setClient(clientRow);
+try {
+  fetch(`${backendUrl}/api/crm/access?client_id=${encodeURIComponent(clientRow.id)}`)
+    .then((r) => r.json())
+    .then((j) => {
+      if (j?.ok) {
+        setCrmFeatures(j.features || null);
+        setShowCrmTab(Boolean(j.allowed));
+      } else {
+        setShowCrmTab(String(clientRow.plan_tier || '').toLowerCase() === 'pro');
+      }
+    })
+    .catch(() => {
+      setShowCrmTab(String(clientRow.plan_tier || '').toLowerCase() === 'pro');
+    });
+} catch {
+  setShowCrmTab(String(clientRow.plan_tier || '').toLowerCase() === 'pro');
+}
 setCompanyName(clientRow.company_name || '');
 setAiContext(clientRow.ai_business_context || '');
 setPreferredLanguage(clientRow.preferred_language || 'hi');
@@ -788,16 +807,18 @@ className="bg-transparent text-[11px] font-semibold text-slate-700 focus:outline
 </div>
 
 {/* Single-Row 3-Column Segmented Tab Bar */}
-<div className="grid grid-cols-4 gap-1 p-1 bg-slate-100 rounded-xl">
+<div className={`grid ${showCrmTab ? 'grid-cols-4' : 'grid-cols-3'} gap-1 p-1 bg-slate-100 rounded-xl`}>
 <button type="button" onClick={() => setActiveTab('leads')} className={`py-2 px-1.5 rounded-lg text-[11px] sm:text-xs font-bold transition text-center whitespace-nowrap ${activeTab === 'leads' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>
 Leads <span className="ml-0.5 text-[10px] font-semibold opacity-75">({leads.length})</span>
 </button>
 <button type="button" onClick={() => setActiveTab('quotation')} className={`py-2 px-1.5 rounded-lg text-[11px] sm:text-xs font-bold transition text-center whitespace-nowrap ${activeTab === 'quotation' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>
 Quotes <span className="ml-0.5 text-[10px] font-semibold opacity-75">({catalog.length})</span>
 </button>
+{showCrmTab && (
 <button type="button" onClick={() => setActiveTab('crm')} className={`py-2 px-1.5 rounded-lg text-[11px] sm:text-xs font-bold transition text-center whitespace-nowrap ${activeTab === 'crm' ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>
 CRM Pro
 </button>
+)}
 <button type="button" onClick={() => setActiveTab('settings')} className={`py-2 px-1.5 rounded-lg text-[11px] sm:text-xs font-bold transition text-center whitespace-nowrap ${activeTab === 'settings' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>
 Settings
 </button>
@@ -1202,9 +1223,9 @@ return (
 </div>
 </div>
 </div>
-) : activeTab === 'crm' ? (
+) : activeTab === 'crm' && showCrmTab ? (
 /* ================= CORE CRM PRO TAB ================= */
-<CoreCrmWorkspace clientId={client?.id} leads={leads} />
+<CoreCrmWorkspace clientId={client?.id} leads={leads} enabledFeatures={crmFeatures} />
 ) : (
 /* ================= SETTINGS TAB ================= */
 <form onSubmit={handleSaveSettings} className="space-y-5">
