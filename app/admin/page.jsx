@@ -50,6 +50,16 @@ const PLAN_LABELS = {
   pro: 'Pro',
 };
 
+const OPTIONAL_PRO_FEATURES = [
+  { key: 'crm_inbox', label: 'WhatsApp + CRM Chat Inbox' },
+  { key: 'quotes_invoices', label: 'Saved Quotes (QT), Invoices (INV) & PDF' },
+  { key: 'team_seats', label: 'Team Seats (Multi-User, up to 5)' },
+  { key: 'followups', label: 'Auto Follow-Up Reminders' },
+  { key: 'csv_import_export', label: 'Bulk CSV Import / Export' },
+  { key: 'voice_ai', label: 'Unlimited 11-Language Voice AI' },
+  { key: 'live_translator', label: '2-Way Live Translator' },
+];
+
 const TABS = [
   { id: 'overview', label: 'Overview' },
   { id: 'sellers', label: 'Sellers' },
@@ -82,6 +92,8 @@ export default function AdminDashboardPage() {
   const [plivoDraft, setPlivoDraft] = useState('');
   const [minLimitDraft, setMinLimitDraft] = useState(100);
   const [sellerNoteDraft, setSellerNoteDraft] = useState('');
+  const [featureFlagsDraft, setFeatureFlagsDraft] = useState({});
+  const [loadingFlags, setLoadingFlags] = useState(false);
 
   // Signup notes draft map
   const [signupNotes, setSignupNotes] = useState({});
@@ -913,6 +925,15 @@ export default function AdminDashboardPage() {
                               setPlivoDraft(c.plivo_number || '');
                               setMinLimitDraft(Number(c.voice_minutes_limit || 100));
                               setSellerNoteDraft(c.admin_notes || '');
+                              setLoadingFlags(true);
+                              setFeatureFlagsDraft(c.feature_flags && typeof c.feature_flags === 'object' ? { ...c.feature_flags } : {});
+                              fetch(`${BACKEND_URL}/api/crm/access?client_id=${encodeURIComponent(c.id)}`)
+                                .then((r) => r.json())
+                                .then((j) => {
+                                  if (j?.ok && j.features) setFeatureFlagsDraft(j.features);
+                                })
+                                .catch(() => {})
+                                .finally(() => setLoadingFlags(false));
                             }}
                             className="px-2.5 py-1 bg-slate-900 text-white rounded-lg text-[11px] font-semibold"
                           >
@@ -1272,7 +1293,7 @@ export default function AdminDashboardPage() {
       {/* READ-ONLY SELLER INSPECT + PLIVO / NOTES MODAL */}
       {previewSeller && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-5 space-y-3 shadow-xl">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-5 space-y-3 shadow-xl max-h-[90vh] overflow-y-auto">
             <div className="flex items-start justify-between gap-2">
               <div>
                 <h3 className="text-base font-bold text-slate-900">
@@ -1328,6 +1349,42 @@ export default function AdminDashboardPage() {
               </label>
             </div>
 
+            <div className="rounded-xl border border-indigo-100 bg-indigo-50/40 p-3 space-y-2">
+              <div className="flex items-center justify-between">
+                <div className="text-xs font-bold text-slate-900">
+                  Optional Pro Features (Basic / Trial Override)
+                </div>
+                {loadingFlags && <span className="text-[10px] text-slate-500">Loading...</span>}
+              </div>
+              <p className="text-[11px] text-slate-600">
+                By default, Trial &amp; Basic show only core dashboard. Turn ON any Pro feature below for this seller.
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1">
+                {OPTIONAL_PRO_FEATURES.map((feat) => {
+                  const checked = Boolean(featureFlagsDraft[feat.key]);
+                  return (
+                    <label
+                      key={feat.key}
+                      className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-slate-800 cursor-pointer hover:bg-slate-50"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) =>
+                          setFeatureFlagsDraft((prev) => ({
+                            ...prev,
+                            [feat.key]: e.target.checked,
+                          }))
+                        }
+                        className="accent-indigo-600"
+                      />
+                      <span>{feat.label}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+
             <label className="block text-xs text-slate-600">
               Private Admin Notes
               <textarea
@@ -1359,6 +1416,24 @@ export default function AdminDashboardPage() {
                     },
                     'Seller controls saved'
                   );
+                  try {
+                    const fRes = await fetch(`${BACKEND_URL}/api/crm/admin/client-access`, {
+                      method: 'PATCH',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({
+                        client_id: previewSeller.id,
+                        feature_flags: featureFlagsDraft,
+                      }),
+                    });
+                    const fJson = await fRes.json().catch(() => ({}));
+                    if (!fRes.ok) {
+                      showToast(`Controls saved, feature flags failed: ${fJson.error || 'Run SQL migration'}`);
+                    } else {
+                      showToast('Seller controls & feature toggles saved');
+                    }
+                  } catch {
+                    showToast('Controls saved (could not reach backend for feature flags)');
+                  }
                   setPreviewSeller(null);
                 }}
                 className="px-4 py-1.5 bg-blue-700 text-white rounded-lg text-xs font-semibold"
