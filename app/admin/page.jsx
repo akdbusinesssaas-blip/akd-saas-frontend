@@ -69,6 +69,7 @@ const TABS = [
   { id: 'support', label: 'Support' },
   { id: 'offers', label: 'Offers' },
   { id: 'audit', label: 'Audit Log' },
+  { id: 'sync', label: 'Lead Sync' },
 ];
 
 export default function AdminDashboardPage() {
@@ -94,6 +95,11 @@ export default function AdminDashboardPage() {
   const [sellerNoteDraft, setSellerNoteDraft] = useState('');
   const [featureFlagsDraft, setFeatureFlagsDraft] = useState({});
   const [loadingFlags, setLoadingFlags] = useState(false);
+
+  // Lead Sync diagnostic tab state
+  const [syncList, setSyncList] = useState([]);
+  const [syncLoading, setSyncLoading] = useState(false);
+  const [syncResults, setSyncResults] = useState({});
 
   // Signup notes draft map
   const [signupNotes, setSignupNotes] = useState({});
@@ -129,6 +135,61 @@ export default function AdminDashboardPage() {
   function showToast(msg) {
     setToast(msg);
     setTimeout(() => setToast(''), 3200);
+  }
+
+  async function loadSyncStatus() {
+    setSyncLoading(true);
+    try {
+      const r = await fetch(`${BACKEND_URL}/api/crm/admin/sync-status`);
+      const j = await r.json();
+      if (j?.ok) setSyncList(j.sellers || []);
+      else showToast(j?.error || 'Could not load sync status');
+    } catch {
+      showToast('Backend unreachable while loading sync status');
+    } finally {
+      setSyncLoading(false);
+    }
+  }
+
+  async function runTradeIndiaSyncNow(clientId) {
+    setBusyId(`ti-${clientId}`);
+    try {
+      const r = await fetch(`${BACKEND_URL}/api/crm/admin/sync-tradeindia/${clientId}`, {
+        method: 'POST',
+      });
+      const j = await r.json();
+      setSyncResults((prev) => ({
+        ...prev,
+        [clientId]: j.ok
+          ? `✅ TradeIndia: fetched ${j.fetched}, inserted ${j.inserted}, skipped ${j.skipped} (${j.range})`
+          : `❌ TradeIndia: ${j.error || 'Sync failed'}`,
+      }));
+      if (j.ok && j.inserted > 0) loadSyncStatus();
+    } catch (e) {
+      setSyncResults((prev) => ({ ...prev, [clientId]: `❌ TradeIndia: ${e.message}` }));
+    } finally {
+      setBusyId('');
+    }
+  }
+
+  async function testBsWebhook(clientId) {
+    setBusyId(`bs-${clientId}`);
+    try {
+      const r = await fetch(`${BACKEND_URL}/api/crm/admin/test-webhook/${clientId}`, {
+        method: 'POST',
+      });
+      const j = await r.json();
+      setSyncResults((prev) => ({
+        ...prev,
+        [clientId]: j.ok
+          ? `✅ BS SANGNEX (${j.token_hint}): ${j.message}`
+          : `❌ BS SANGNEX: ${j.error || 'Test failed'}`,
+      }));
+    } catch (e) {
+      setSyncResults((prev) => ({ ...prev, [clientId]: `❌ BS SANGNEX: ${e.message}` }));
+    } finally {
+      setBusyId('');
+    }
   }
 
   async function checkBackendHealth() {
@@ -646,7 +707,7 @@ export default function AdminDashboardPage() {
             <button
               key={t.id}
               type="button"
-              onClick={() => setActiveTab(t.id)}
+              onClick={() => { setActiveTab(t.id); if (t.id === 'sync') loadSyncStatus(); }}
               className={`shrink-0 px-3.5 py-2 rounded-xl text-xs font-semibold border transition ${
                 activeTab === t.id
                   ? 'bg-slate-900 text-white border-slate-900'
@@ -1282,6 +1343,123 @@ export default function AdminDashboardPage() {
                       </span>
                     </div>
                     <span className="text-slate-400">{fmtDate(a.created_at)}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* TAB 9: ONE-STOP LEAD SYNC DIAGNOSTICS */}
+        {activeTab === 'sync' && (
+          <div className="space-y-4">
+            <div className="bg-white border border-slate-200 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-bold text-slate-900">Lead Sync Control Center</h2>
+                <p className="text-xs text-slate-500">
+                  Check BS SANGNEX, TradeIndia, IndiaMART &amp; WhatsApp status per seller, test webhooks, and trigger TradeIndia sync manually.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={syncLoading}
+                onClick={loadSyncStatus}
+                className="px-3 py-1.5 bg-slate-900 text-white rounded-lg text-xs font-semibold disabled:opacity-50"
+              >
+                {syncLoading ? 'Refreshing...' : 'Refresh Status'}
+              </button>
+            </div>
+
+            {syncLoading && syncList.length === 0 ? (
+              <div className="bg-white border rounded-2xl p-6 text-center text-xs text-slate-500">
+                Loading seller sync status...
+              </div>
+            ) : syncList.length === 0 ? (
+              <div className="bg-white border rounded-2xl p-6 text-center text-xs text-slate-500">
+                No sellers found yet. Tap Refresh Status.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {syncList.map((s) => (
+                  <div key={s.client_id} className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-bold text-sm text-slate-900">{s.company_name}</span>
+                          <span className="px-2 py-0.5 rounded bg-slate-100 text-[10px] font-bold uppercase text-slate-700">
+                            {s.plan_tier}
+                          </span>
+                          {!s.is_active && (
+                            <span className="px-2 py-0.5 rounded bg-red-50 text-[10px] font-bold text-red-700">
+                              Inactive
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-xs text-slate-500 mt-0.5">
+                          {s.email || 'No email'} · Total Leads: <strong>{s.leads.total}</strong> · Last Lead:{' '}
+                          <strong>{s.leads.last_source || 'none'}</strong> ({fmtDate(s.leads.last_at)})
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        <button
+                          type="button"
+                          disabled={busyId === `bs-${s.client_id}`}
+                          onClick={() => testBsWebhook(s.client_id)}
+                          className="px-2.5 py-1.5 bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-lg text-[11px] font-semibold disabled:opacity-50"
+                        >
+                          {busyId === `bs-${s.client_id}` ? 'Testing...' : 'Test BS Webhook'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busyId === `ti-${s.client_id}`}
+                          onClick={() => runTradeIndiaSyncNow(s.client_id)}
+                          className="px-2.5 py-1.5 bg-amber-50 text-amber-800 border border-amber-200 rounded-lg text-[11px] font-semibold disabled:opacity-50"
+                        >
+                          {busyId === `ti-${s.client_id}` ? 'Syncing...' : 'Sync TradeIndia Now'}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+                      <div className={`rounded-xl border p-2.5 ${s.bs_sangnex.enabled && s.bs_sangnex.has_token ? 'bg-emerald-50/70 border-emerald-200' : 'bg-slate-50 border-slate-200'}`}>
+                        <div className="font-bold text-slate-800">BS SANGNEX</div>
+                        <div className="text-slate-600 mt-0.5">
+                          {s.bs_sangnex.enabled ? 'Enabled' : 'Disabled'} · Token: {s.bs_sangnex.token_hint || 'Missing'}
+                        </div>
+                      </div>
+                      <div className={`rounded-xl border p-2.5 ${s.tradeindia.ready ? 'bg-emerald-50/70 border-emerald-200' : 'bg-slate-50 border-slate-200'}`}>
+                        <div className="font-bold text-slate-800">TradeIndia</div>
+                        <div className="text-slate-600 mt-0.5">
+                          {s.tradeindia.ready
+                            ? 'Ready'
+                            : !s.tradeindia.enabled
+                            ? 'Disabled'
+                            : `Missing: ${s.tradeindia.missing_fields.join(', ')}`}
+                        </div>
+                      </div>
+                      <div className={`rounded-xl border p-2.5 ${s.indiamart.enabled ? 'bg-emerald-50/70 border-emerald-200' : 'bg-slate-50 border-slate-200'}`}>
+                        <div className="font-bold text-slate-800">IndiaMART</div>
+                        <div className="text-slate-600 mt-0.5">
+                          {s.indiamart.enabled ? `Enabled · ${s.indiamart.token_hint || 'No token'}` : 'Disabled'}
+                        </div>
+                      </div>
+                      <div className={`rounded-xl border p-2.5 ${s.whatsapp.enabled && s.whatsapp.has_phone_id && s.whatsapp.has_token ? 'bg-emerald-50/70 border-emerald-200' : 'bg-slate-50 border-slate-200'}`}>
+                        <div className="font-bold text-slate-800">WhatsApp API</div>
+                        <div className="text-slate-600 mt-0.5">
+                          {s.whatsapp.enabled
+                            ? s.whatsapp.has_phone_id && s.whatsapp.has_token
+                              ? 'Configured'
+                              : 'Missing ID/Token'
+                            : 'Disabled'}
+                        </div>
+                      </div>
+                    </div>
+
+                    {syncResults[s.client_id] && (
+                      <div className="rounded-lg bg-slate-900 text-white px-3 py-2 text-[11px] font-medium">
+                        {syncResults[s.client_id]}
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>
