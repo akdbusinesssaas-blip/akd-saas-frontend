@@ -70,6 +70,7 @@ const TABS = [
   { id: 'offers', label: 'Offers' },
   { id: 'audit', label: 'Audit Log' },
   { id: 'sync', label: 'Lead Sync' },
+  { id: 'unmoderated', label: 'Unmoderated' },
 ];
 
 export default function AdminDashboardPage() {
@@ -100,6 +101,19 @@ export default function AdminDashboardPage() {
   const [syncList, setSyncList] = useState([]);
   const [syncLoading, setSyncLoading] = useState(false);
   const [syncResults, setSyncResults] = useState({});
+
+  // Unmoderated tab state (unregistered signups & pending enquiries)
+  const [unmodItems, setUnmodItems] = useState([]);
+  const [unmodClients, setUnmodClients] = useState([]);
+  const [unmodLoading, setUnmodLoading] = useState(false);
+  const [unmodFilter, setUnmodFilter] = useState('all'); // all | signup | enquiry
+  const [editUnmod, setEditUnmod] = useState(null);
+  const [unmodForm, setUnmodForm] = useState({});
+
+  // Direct Admin Sign-In state (redirects straight back to /admin/)
+  const [adminLoginEmail, setAdminLoginEmail] = useState('akdbusinesssaas@gmail.com');
+  const [adminLoginBusy, setAdminLoginBusy] = useState(false);
+  const [adminLoginMsg, setAdminLoginMsg] = useState('');
 
   // Signup notes draft map
   const [signupNotes, setSignupNotes] = useState({});
@@ -135,6 +149,111 @@ export default function AdminDashboardPage() {
   function showToast(msg) {
     setToast(msg);
     setTimeout(() => setToast(''), 3200);
+  }
+
+  async function handleAdminGoogleLogin() {
+    setAdminLoginBusy(true);
+    setAdminLoginMsg('');
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: {
+        redirectTo: `${window.location.origin}/admin/`,
+      },
+    });
+    if (error) {
+      setAdminLoginMsg(error.message || 'Google login failed');
+      setAdminLoginBusy(false);
+    }
+  }
+
+  async function handleAdminMagicLink(e) {
+    e.preventDefault();
+    const em = adminLoginEmail.trim();
+    if (!em) return;
+    setAdminLoginBusy(true);
+    setAdminLoginMsg('');
+    const { error } = await supabase.auth.signInWithOtp({
+      email: em,
+      options: {
+        emailRedirectTo: `${window.location.origin}/admin/`,
+      },
+    });
+    setAdminLoginBusy(false);
+    if (error) {
+      setAdminLoginMsg(error.message || 'Could not send login link');
+    } else {
+      setAdminLoginMsg(`Login link sent to ${em}. Open it to land directly in /admin.`);
+    }
+  }
+
+  async function loadUnmoderated() {
+    setUnmodLoading(true);
+    try {
+      const r = await fetch(`${BACKEND_URL}/api/crm/admin/unmoderated`);
+      const j = await r.json();
+      if (j?.ok) {
+        setUnmodItems(j.items || []);
+        setUnmodClients(j.clients || []);
+      } else {
+        showToast(j?.error || 'Could not load unmoderated items');
+      }
+    } catch {
+      showToast('Backend unreachable while loading unmoderated items');
+    } finally {
+      setUnmodLoading(false);
+    }
+  }
+
+  function openUnmodEditor(item) {
+    setEditUnmod(item);
+    if (item.item_type === 'signup') {
+      setUnmodForm({
+        item_type: 'signup',
+        id: item.id,
+        company_name: item.company_name || item.full_name || '',
+        full_name: item.full_name || '',
+        email: item.email || '',
+        phone: item.phone || '',
+        plan_tier: 'trial',
+        notes: item.notes || '',
+      });
+    } else {
+      setUnmodForm({
+        item_type: 'enquiry',
+        id: item.id,
+        client_id: item.client_id || unmodClients[0]?.id || '',
+        buyer_name: item.buyer_name || '',
+        phone: item.phone || '',
+        email: item.email || '',
+        product_name: item.product_name || '',
+        message: item.message || '',
+      });
+    }
+  }
+
+  async function saveAndActivateUnmod(e) {
+    e.preventDefault();
+    setBusyId('unmod-save');
+    try {
+      const r = await fetch(`${BACKEND_URL}/api/crm/admin/unmoderated/activate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(unmodForm),
+      });
+      const j = await r.json();
+      if (j?.ok) {
+        showToast(j.message || 'Activated & made live!');
+        setEditUnmod(null);
+        loadUnmoderated();
+        loadOverview();
+      } else {
+        showToast(j?.error || 'Activation failed');
+      }
+    } catch (err) {
+      showToast(err.message || 'Could not activate');
+    } finally {
+      setBusyId('');
+    }
   }
 
   async function loadSyncStatus() {
@@ -514,12 +633,42 @@ export default function AdminDashboardPage() {
   if (!user) {
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
-        <div className="bg-white border rounded-2xl p-6 max-w-sm w-full text-center space-y-3 shadow-sm">
-          <h1 className="text-lg font-bold text-slate-900">Admin Sign In Required</h1>
-          <p className="text-xs text-slate-500">Log in with your authorized owner email to open BS Sangnex Admin Control.</p>
-          <Link href="/login" className="inline-block w-full py-2.5 bg-blue-700 text-white rounded-xl text-sm font-semibold">
-            Go to Login
-          </Link>
+        <div className="bg-white border border-slate-200 rounded-2xl p-6 max-w-sm w-full space-y-4 shadow-sm">
+          <div className="text-center space-y-1">
+            <h1 className="text-lg font-bold text-slate-900">BS Sangnex Admin Login</h1>
+            <p className="text-xs text-slate-500">Sign in directly to open Admin Control (authorized owner only).</p>
+          </div>
+          <button
+            type="button"
+            disabled={adminLoginBusy}
+            onClick={handleAdminGoogleLogin}
+            className="w-full py-2.5 bg-white border border-slate-300 hover:bg-slate-50 text-slate-800 rounded-xl text-sm font-semibold flex items-center justify-center gap-2 disabled:opacity-50"
+          >
+            <span>Continue with Google (Admin)</span>
+          </button>
+          <div className="text-center text-[11px] font-semibold text-slate-400">OR</div>
+          <form onSubmit={handleAdminMagicLink} className="space-y-2.5">
+            <input
+              type="email"
+              required
+              value={adminLoginEmail}
+              onChange={(e) => setAdminLoginEmail(e.target.value)}
+              placeholder="admin@email.com"
+              className="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-sm"
+            />
+            <button
+              type="submit"
+              disabled={adminLoginBusy}
+              className="w-full py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-sm font-semibold disabled:opacity-50"
+            >
+              {adminLoginBusy ? 'Sending...' : 'Send Admin Login Link'}
+            </button>
+          </form>
+          {adminLoginMsg && (
+            <p className="text-xs text-center text-emerald-700 bg-emerald-50 border border-emerald-100 rounded-lg p-2">
+              {adminLoginMsg}
+            </p>
+          )}
         </div>
       </div>
     );
@@ -707,7 +856,7 @@ export default function AdminDashboardPage() {
             <button
               key={t.id}
               type="button"
-              onClick={() => { setActiveTab(t.id); if (t.id === 'sync') loadSyncStatus(); }}
+              onClick={() => { setActiveTab(t.id); if (t.id === 'sync') loadSyncStatus(); if (t.id === 'unmoderated') loadUnmoderated(); }}
               className={`shrink-0 px-3.5 py-2 rounded-xl text-xs font-semibold border transition ${
                 activeTab === t.id
                   ? 'bg-slate-900 text-white border-slate-900'
@@ -1466,7 +1615,255 @@ export default function AdminDashboardPage() {
             )}
           </div>
         )}
+
+        {/* TAB 10: UNMODERATED (UNREGISTERED SIGNUPS & ENQUIRIES -> EDIT & MAKE LIVE) */}
+        {activeTab === 'unmoderated' && (
+          <div className="space-y-4">
+            <div className="bg-white border border-slate-200 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-bold text-slate-900">Unmoderated Queue</h2>
+                <p className="text-xs text-slate-500">
+                  Tap any unregistered signup or enquiry below to fill missing details and make it live.
+                </p>
+              </div>
+              <div className="flex items-center gap-1.5">
+                {['all', 'signup', 'enquiry'].map((f) => (
+                  <button
+                    key={f}
+                    type="button"
+                    onClick={() => setUnmodFilter(f)}
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-semibold capitalize ${
+                      unmodFilter === f
+                        ? 'bg-indigo-600 text-white'
+                        : 'bg-slate-100 text-slate-700'
+                    }`}
+                  >
+                    {f}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  disabled={unmodLoading}
+                  onClick={loadUnmoderated}
+                  className="px-3 py-1 bg-slate-900 text-white rounded-lg text-[11px] font-semibold disabled:opacity-50"
+                >
+                  {unmodLoading ? 'Loading...' : 'Refresh'}
+                </button>
+              </div>
+            </div>
+
+            {unmodLoading && unmodItems.length === 0 ? (
+              <div className="bg-white border rounded-2xl p-6 text-center text-xs text-slate-500">
+                Loading unmoderated queue...
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {unmodItems
+                  .filter((i) => unmodFilter === 'all' || i.item_type === unmodFilter)
+                  .map((item) => (
+                    <button
+                      key={`${item.item_type}-${item.id}`}
+                      type="button"
+                      onClick={() => openUnmodEditor(item)}
+                      className="w-full text-left bg-white border border-slate-200 hover:border-indigo-400 hover:bg-indigo-50/30 rounded-2xl p-4 transition flex flex-wrap items-center justify-between gap-2"
+                    >
+                      <div className="space-y-0.5">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                            item.item_type === 'signup'
+                              ? 'bg-amber-100 text-amber-800'
+                              : 'bg-blue-100 text-blue-800'
+                          }`}>
+                            {item.item_type === 'signup' ? 'Unregistered Signup' : 'Enquiry'}
+                          </span>
+                          <span className="font-bold text-sm text-slate-900">{item.name}</span>
+                        </div>
+                        <div className="text-xs text-slate-500">
+                          {item.phone || 'No phone'} · {item.email || 'No email'}
+                          {item.product_name ? ` · ${item.product_name}` : ''} · {fmtDate(item.created_at)}
+                        </div>
+                      </div>
+                      <span className="px-3 py-1.5 bg-indigo-600 text-white rounded-lg text-[11px] font-semibold">
+                        Fill &amp; Make Live →
+                      </span>
+                    </button>
+                  ))}
+                {unmodItems.filter((i) => unmodFilter === 'all' || i.item_type === unmodFilter).length === 0 && (
+                  <div className="bg-white border rounded-2xl p-6 text-center text-xs text-slate-500">
+                    No unmoderated items right now.
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
       </div>
+
+      {/* UNMODERATED EDIT & MAKE LIVE MODAL */}
+      {editUnmod && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <form
+            onSubmit={saveAndActivateUnmod}
+            className="bg-white rounded-2xl max-w-lg w-full p-5 space-y-3 shadow-xl max-h-[90vh] overflow-y-auto"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">
+                  {editUnmod.item_type === 'signup' ? 'Activate Unregistered Seller' : 'Edit & Make Enquiry Live'}
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Fill in missing details and save to make it live immediately.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditUnmod(null)}
+                className="text-xs font-bold text-slate-500 px-2 py-1"
+              >
+                Close
+              </button>
+            </div>
+
+            {editUnmod.item_type === 'signup' ? (
+              <div className="space-y-2.5 text-xs">
+                <label className="block text-slate-600">
+                  Company Name *
+                  <input
+                    required
+                    value={unmodForm.company_name || ''}
+                    onChange={(e) => setUnmodForm({ ...unmodForm, company_name: e.target.value })}
+                    className="mt-1 w-full px-3 py-2 border border-slate-200 rounded-lg"
+                  />
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <label className="block text-slate-600">
+                    Email *
+                    <input
+                      required
+                      type="email"
+                      value={unmodForm.email || ''}
+                      onChange={(e) => setUnmodForm({ ...unmodForm, email: e.target.value })}
+                      className="mt-1 w-full px-3 py-2 border border-slate-200 rounded-lg"
+                    />
+                  </label>
+                  <label className="block text-slate-600">
+                    Phone
+                    <input
+                      value={unmodForm.phone || ''}
+                      onChange={(e) => setUnmodForm({ ...unmodForm, phone: e.target.value })}
+                      className="mt-1 w-full px-3 py-2 border border-slate-200 rounded-lg"
+                    />
+                  </label>
+                </div>
+                <label className="block text-slate-600">
+                  Activate Plan
+                  <select
+                    value={unmodForm.plan_tier || 'trial'}
+                    onChange={(e) => setUnmodForm({ ...unmodForm, plan_tier: e.target.value })}
+                    className="mt-1 w-full px-3 py-2 border border-slate-200 rounded-lg"
+                  >
+                    <option value="trial">7-Day Trial</option>
+                    <option value="basic">Basic Plan</option>
+                    <option value="pro">Pro Plan</option>
+                  </select>
+                </label>
+                <label className="block text-slate-600">
+                  Admin Notes
+                  <textarea
+                    rows={2}
+                    value={unmodForm.notes || ''}
+                    onChange={(e) => setUnmodForm({ ...unmodForm, notes: e.target.value })}
+                    className="mt-1 w-full px-3 py-2 border border-slate-200 rounded-lg"
+                  />
+                </label>
+              </div>
+            ) : (
+              <div className="space-y-2.5 text-xs">
+                <label className="block text-slate-600">
+                  Assign to Seller *
+                  <select
+                    required
+                    value={unmodForm.client_id || ''}
+                    onChange={(e) => setUnmodForm({ ...unmodForm, client_id: e.target.value })}
+                    className="mt-1 w-full px-3 py-2 border border-slate-200 rounded-lg"
+                  >
+                    <option value="">Select Seller</option>
+                    {unmodClients.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.company_name || c.email} ({String(c.plan_tier || 'trial').toUpperCase()})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <label className="block text-slate-600">
+                    Buyer Name *
+                    <input
+                      required
+                      value={unmodForm.buyer_name || ''}
+                      onChange={(e) => setUnmodForm({ ...unmodForm, buyer_name: e.target.value })}
+                      className="mt-1 w-full px-3 py-2 border border-slate-200 rounded-lg"
+                    />
+                  </label>
+                  <label className="block text-slate-600">
+                    Buyer Phone
+                    <input
+                      value={unmodForm.phone || ''}
+                      onChange={(e) => setUnmodForm({ ...unmodForm, phone: e.target.value })}
+                      className="mt-1 w-full px-3 py-2 border border-slate-200 rounded-lg"
+                    />
+                  </label>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <label className="block text-slate-600">
+                    Buyer Email
+                    <input
+                      type="email"
+                      value={unmodForm.email || ''}
+                      onChange={(e) => setUnmodForm({ ...unmodForm, email: e.target.value })}
+                      className="mt-1 w-full px-3 py-2 border border-slate-200 rounded-lg"
+                    />
+                  </label>
+                  <label className="block text-slate-600">
+                    Product Name
+                    <input
+                      value={unmodForm.product_name || ''}
+                      onChange={(e) => setUnmodForm({ ...unmodForm, product_name: e.target.value })}
+                      className="mt-1 w-full px-3 py-2 border border-slate-200 rounded-lg"
+                    />
+                  </label>
+                </div>
+                <label className="block text-slate-600">
+                  Requirement / Message
+                  <textarea
+                    rows={2}
+                    value={unmodForm.message || ''}
+                    onChange={(e) => setUnmodForm({ ...unmodForm, message: e.target.value })}
+                    className="mt-1 w-full px-3 py-2 border border-slate-200 rounded-lg"
+                  />
+                </label>
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setEditUnmod(null)}
+                className="px-3 py-2 bg-slate-100 text-slate-700 rounded-lg text-xs font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={busyId === 'unmod-save'}
+                className="px-4 py-2 bg-emerald-600 text-white rounded-lg text-xs font-semibold disabled:opacity-50"
+              >
+                {busyId === 'unmod-save' ? 'Saving...' : 'Save & Make Live'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {/* READ-ONLY SELLER INSPECT + PLIVO / NOTES MODAL */}
       {previewSeller && (
