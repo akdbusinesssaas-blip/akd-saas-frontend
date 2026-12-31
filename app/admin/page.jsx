@@ -82,35 +82,47 @@ export default function AdminDashboardPage() {
   const [activeTab, setActiveTab] = useState('overview');
 
   // Health indicator
-  const [backendStatus, setBackendStatus] = useState('checking'); // 'up' | 'sleeping' | 'down'
+  const [backendStatus, setBackendStatus] = useState('checking');
 
   // Filters & search
   const [sellerSearch, setSellerSearch] = useState('');
-  const [sellerFilter, setSellerFilter] = useState('all'); // all | trial | expiring | expired | basic | pro | inactive | suspended
+  const [sellerFilter, setSellerFilter] = useState('all');
   const [callSearch, setCallSearch] = useState('');
 
-  // Seller inline drawer / modal
+  // Seller clickable full edit / save / delete modal
   const [previewSeller, setPreviewSeller] = useState(null);
+  const [companyDraft, setCompanyDraft] = useState('');
+  const [emailDraft, setEmailDraft] = useState('');
+  const [phoneDraft, setPhoneDraft] = useState('');
+  const [planDraft, setPlanDraft] = useState('trial');
+  const [suspendedDraft, setSuspendedDraft] = useState(false);
   const [plivoDraft, setPlivoDraft] = useState('');
   const [minLimitDraft, setMinLimitDraft] = useState(100);
   const [sellerNoteDraft, setSellerNoteDraft] = useState('');
   const [featureFlagsDraft, setFeatureFlagsDraft] = useState({});
   const [loadingFlags, setLoadingFlags] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
-  // Lead Sync diagnostic tab state
+  // Lead Sync diagnostic tab state + Webhook Error Logs
   const [syncList, setSyncList] = useState([]);
   const [syncLoading, setSyncLoading] = useState(false);
   const [syncResults, setSyncResults] = useState({});
+  const [webhookLogs, setWebhookLogs] = useState([]);
+  const [webhookLogsLoading, setWebhookLogsLoading] = useState(false);
+  const [webhookLogsMsg, setWebhookLogsMsg] = useState('');
+  const [webhookProviderFilter, setWebhookProviderFilter] = useState('all'); // all | bs_sangnex | indiamart
+  const [webhookStatusFilter, setWebhookStatusFilter] = useState('failed'); // failed | all | success | skipped
+  const [showErrorGuide, setShowErrorGuide] = useState(false);
 
-  // Unmoderated tab state (unregistered signups & pending enquiries)
+  // Unmoderated tab state
   const [unmodItems, setUnmodItems] = useState([]);
   const [unmodClients, setUnmodClients] = useState([]);
   const [unmodLoading, setUnmodLoading] = useState(false);
-  const [unmodFilter, setUnmodFilter] = useState('all'); // all | signup | enquiry
+  const [unmodFilter, setUnmodFilter] = useState('all');
   const [editUnmod, setEditUnmod] = useState(null);
   const [unmodForm, setUnmodForm] = useState({});
 
-  // Direct Admin Sign-In state (redirects straight back to /admin/)
+  // Direct Admin Sign-In state
   const [adminLoginEmail, setAdminLoginEmail] = useState('akdbusinesssaas@gmail.com');
   const [adminLoginBusy, setAdminLoginBusy] = useState(false);
   const [adminLoginMsg, setAdminLoginMsg] = useState('');
@@ -148,7 +160,87 @@ export default function AdminDashboardPage() {
 
   function showToast(msg) {
     setToast(msg);
-    setTimeout(() => setToast(''), 3200);
+    setTimeout(() => setToast(''), 3500);
+  }
+
+  function openSellerModal(c) {
+    setPreviewSeller(c);
+    setConfirmDelete(false);
+    setCompanyDraft(c.company_name || '');
+    setEmailDraft(c.email || '');
+    setPhoneDraft(c.phone || '');
+    setPlanDraft(c.tier || 'trial');
+    setSuspendedDraft(Boolean(c.is_suspended));
+    setPlivoDraft(c.plivo_number || '');
+    setMinLimitDraft(Number(c.voice_minutes_limit || 100));
+    setSellerNoteDraft(c.admin_notes || '');
+    setLoadingFlags(true);
+    setFeatureFlagsDraft(c.feature_flags && typeof c.feature_flags === 'object' ? { ...c.feature_flags } : {});
+    fetch(`${BACKEND_URL}/api/crm/access?client_id=${encodeURIComponent(c.id)}`)
+      .then((r) => r.json())
+      .then((j) => {
+        if (j?.ok && j.features) setFeatureFlagsDraft(j.features);
+      })
+      .catch(() => {})
+      .finally(() => setLoadingFlags(false));
+  }
+
+  async function saveSellerAllChanges() {
+    if (!previewSeller) return;
+    setBusyId(`save-${previewSeller.id}`);
+    try {
+      const r = await fetch(`${BACKEND_URL}/api/crm/admin/clients/${previewSeller.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          company_name: companyDraft,
+          email: emailDraft,
+          phone: phoneDraft,
+          plan_tier: planDraft,
+          is_suspended: suspendedDraft,
+          plivo_number: plivoDraft,
+          voice_minutes_limit: Number(minLimitDraft || 100),
+          admin_notes: sellerNoteDraft,
+          feature_flags: featureFlagsDraft,
+        }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j?.ok) {
+        showToast(`Save failed: ${j?.error || 'Could not update seller'}`);
+        return;
+      }
+      showToast('Seller details, plan & feature toggles saved!');
+      setPreviewSeller(null);
+      await loadOverview();
+    } catch (err) {
+      showToast(`Error: ${err.message}`);
+    } finally {
+      setBusyId('');
+    }
+  }
+
+  async function deleteSellerNow(mode = 'hard') {
+    if (!previewSeller) return;
+    setBusyId(`del-${previewSeller.id}`);
+    try {
+      const r = await fetch(
+        `${BACKEND_URL}/api/crm/admin/clients/${previewSeller.id}?mode=${mode}`,
+        { method: 'DELETE' }
+      );
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j?.ok) {
+        showToast(`Delete failed: ${j?.error || 'Could not delete seller'}`);
+        return;
+      }
+      showToast(j.message || 'Seller deleted');
+      setConfirmDelete(false);
+      setPreviewSeller(null);
+      await loadOverview();
+    } catch (err) {
+      showToast(`Error: ${err.message}`);
+    } finally {
+      setBusyId('');
+    }
   }
 
   async function handleAdminGoogleLogin() {
@@ -156,9 +248,7 @@ export default function AdminDashboardPage() {
     setAdminLoginMsg('');
     const { error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
-      options: {
-        redirectTo: `${window.location.origin}/admin/`,
-      },
+      options: { redirectTo: `${window.location.origin}/admin/` },
     });
     if (error) {
       setAdminLoginMsg(error.message || 'Google login failed');
@@ -174,9 +264,7 @@ export default function AdminDashboardPage() {
     setAdminLoginMsg('');
     const { error } = await supabase.auth.signInWithOtp({
       email: em,
-      options: {
-        emailRedirectTo: `${window.location.origin}/admin/`,
-      },
+      options: { emailRedirectTo: `${window.location.origin}/admin/` },
     });
     setAdminLoginBusy(false);
     if (error) {
@@ -256,6 +344,53 @@ export default function AdminDashboardPage() {
     }
   }
 
+  async function loadWebhookLogs(nextProvider = webhookProviderFilter, nextStatus = webhookStatusFilter) {
+    setWebhookLogsLoading(true);
+    setWebhookLogsMsg('');
+    try {
+      const qs = new URLSearchParams({
+        provider: nextProvider,
+        status: nextStatus,
+        limit: '60',
+      });
+      const r = await fetch(`${BACKEND_URL}/api/crm/admin/webhook-logs?${qs.toString()}`);
+      const j = await r.json();
+      if (j?.ok) {
+        setWebhookLogs(j.logs || []);
+      } else {
+        setWebhookLogs([]);
+        setWebhookLogsMsg(j?.error || 'Could not load webhook logs');
+      }
+    } catch {
+      setWebhookLogs([]);
+      setWebhookLogsMsg('Backend unreachable while loading webhook logs');
+    } finally {
+      setWebhookLogsLoading(false);
+    }
+  }
+
+  async function clearWebhookLogs() {
+    setBusyId('clear-wlogs');
+    try {
+      const r = await fetch(
+        `${BACKEND_URL}/api/crm/admin/webhook-logs?provider=${encodeURIComponent(webhookProviderFilter)}`,
+        { method: 'DELETE' }
+      );
+      const j = await r.json();
+      if (j?.ok) {
+        showToast('Webhook logs cleared');
+        loadWebhookLogs();
+        loadSyncStatus();
+      } else {
+        showToast(j?.error || 'Could not clear logs');
+      }
+    } catch (e) {
+      showToast(e.message || 'Error clearing logs');
+    } finally {
+      setBusyId('');
+    }
+  }
+
   async function loadSyncStatus() {
     setSyncLoading(true);
     try {
@@ -280,32 +415,36 @@ export default function AdminDashboardPage() {
       setSyncResults((prev) => ({
         ...prev,
         [clientId]: j.ok
-          ? `✅ TradeIndia: fetched ${j.fetched}, inserted ${j.inserted}, skipped ${j.skipped} (${j.range})`
-          : `❌ TradeIndia: ${j.error || 'Sync failed'}`,
+          ? `TradeIndia: fetched ${j.fetched}, inserted ${j.inserted}, skipped ${j.skipped} (${j.range})`
+          : `TradeIndia Error: ${j.error || 'Sync failed'}`,
       }));
       if (j.ok && j.inserted > 0) loadSyncStatus();
     } catch (e) {
-      setSyncResults((prev) => ({ ...prev, [clientId]: `❌ TradeIndia: ${e.message}` }));
+      setSyncResults((prev) => ({ ...prev, [clientId]: `TradeIndia Error: ${e.message}` }));
     } finally {
       setBusyId('');
     }
   }
 
-  async function testBsWebhook(clientId) {
-    setBusyId(`bs-${clientId}`);
+  async function testWebhook(clientId, provider = 'bs_sangnex') {
+    setBusyId(`${provider}-${clientId}`);
+    const label = provider === 'indiamart' ? 'IndiaMART' : 'BS SANGNEX';
     try {
-      const r = await fetch(`${BACKEND_URL}/api/crm/admin/test-webhook/${clientId}`, {
-        method: 'POST',
-      });
+      const r = await fetch(
+        `${BACKEND_URL}/api/crm/admin/test-webhook/${clientId}?provider=${encodeURIComponent(provider)}`,
+        { method: 'POST' }
+      );
       const j = await r.json();
       setSyncResults((prev) => ({
         ...prev,
         [clientId]: j.ok
-          ? `✅ BS SANGNEX (${j.token_hint}): ${j.message}`
-          : `❌ BS SANGNEX: ${j.error || 'Test failed'}`,
+          ? `${label} (${j.token_hint}): ${j.message}`
+          : `${label} Error: ${j.error || 'Test failed'}`,
       }));
+      loadWebhookLogs();
+      loadSyncStatus();
     } catch (e) {
-      setSyncResults((prev) => ({ ...prev, [clientId]: `❌ BS SANGNEX: ${e.message}` }));
+      setSyncResults((prev) => ({ ...prev, [clientId]: `${label} Error: ${e.message}` }));
     } finally {
       setBusyId('');
     }
@@ -378,7 +517,6 @@ export default function AdminDashboardPage() {
     checkBackendHealth();
   }, []);
 
-  // Derived analytics
   const nowMs = Date.now();
   const voiceByClient = useMemo(() => {
     const map = {};
@@ -508,7 +646,6 @@ export default function AdminDashboardPage() {
     );
   }, [data.voice_call_logs, callSearch]);
 
-  // Actions
   async function updateClient(clientId, patch, label) {
     setBusyId(clientId);
     const { error } = await supabase.rpc('admin_update_client', {
@@ -621,7 +758,6 @@ export default function AdminDashboardPage() {
     ]);
   }
 
-  // Loading / Auth states
   if (loading) {
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6 text-sm text-slate-600">
@@ -697,7 +833,7 @@ export default function AdminDashboardPage() {
   return (
     <div className="min-h-screen bg-slate-50 p-3 sm:p-5 pb-14">
       {toast && (
-        <div className="fixed bottom-5 right-5 z-50 bg-slate-900 text-white text-xs font-semibold px-4 py-2.5 rounded-xl shadow-lg">
+        <div className="fixed bottom-5 right-5 z-50 bg-slate-900 text-white text-xs font-semibold px-4 py-2.5 rounded-xl shadow-lg max-w-sm">
           {toast}
         </div>
       )}
@@ -770,9 +906,7 @@ export default function AdminDashboardPage() {
                 ? 'Sleeping / Waking (~50s)'
                 : 'Checking...'}
             </span>
-            <span className="text-slate-500">
-              Offer Banner: {offerForm.enabled ? 'ON' : 'OFF'}
-            </span>
+            <span className="text-slate-500">Offer Banner: {offerForm.enabled ? 'ON' : 'OFF'}</span>
             {announceForm.maintenance_mode && (
               <span className="text-red-700 font-bold">Maintenance Mode: ON</span>
             )}
@@ -781,71 +915,39 @@ export default function AdminDashboardPage() {
 
         {/* 6 Clickable KPI Cards */}
         <section className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
-          <button
-            type="button"
-            onClick={() => setActiveTab('overview')}
-            className="text-left p-3.5 rounded-2xl border border-slate-200 bg-white shadow-sm hover:border-blue-400"
-          >
+          <button type="button" onClick={() => setActiveTab('overview')} className="text-left p-3.5 rounded-2xl border border-slate-200 bg-white shadow-sm hover:border-blue-400">
             <div className="text-[10px] font-bold uppercase text-slate-500">Est. MRR</div>
             <div className="text-xl font-extrabold text-emerald-700 mt-1">₹{metrics.mrr.toLocaleString('en-IN')}</div>
             <div className="text-[11px] text-slate-500">{metrics.paidCount} paid sellers</div>
           </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              setSellerFilter('expiring');
-              setActiveTab('sellers');
-            }}
-            className="text-left p-3.5 rounded-2xl border border-slate-200 bg-white shadow-sm hover:border-red-400"
-          >
+          <button type="button" onClick={() => { setSellerFilter('expiring'); setActiveTab('sellers'); }} className="text-left p-3.5 rounded-2xl border border-slate-200 bg-white shadow-sm hover:border-red-400">
             <div className="text-[10px] font-bold uppercase text-slate-500">Trials Expiring</div>
             <div className="text-xl font-extrabold text-red-600 mt-1">{metrics.expiringCount}</div>
             <div className="text-[11px] text-slate-500">≤ 2 days left</div>
           </button>
 
-          <button
-            type="button"
-            onClick={() => setActiveTab('signups')}
-            className="text-left p-3.5 rounded-2xl border border-slate-200 bg-white shadow-sm hover:border-amber-400"
-          >
+          <button type="button" onClick={() => setActiveTab('signups')} className="text-left p-3.5 rounded-2xl border border-slate-200 bg-white shadow-sm hover:border-amber-400">
             <div className="text-[10px] font-bold uppercase text-slate-500">Abandoned</div>
             <div className="text-xl font-extrabold text-amber-600 mt-1">{data.signup_leads.length}</div>
             <div className="text-[11px] text-slate-500">Partial signups</div>
           </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              setSellerFilter('all');
-              setActiveTab('sellers');
-            }}
-            className="text-left p-3.5 rounded-2xl border border-slate-200 bg-white shadow-sm hover:border-blue-400"
-          >
+          <button type="button" onClick={() => { setSellerFilter('all'); setActiveTab('sellers'); }} className="text-left p-3.5 rounded-2xl border border-slate-200 bg-white shadow-sm hover:border-blue-400">
             <div className="text-[10px] font-bold uppercase text-slate-500">Total Sellers</div>
             <div className="text-xl font-extrabold text-blue-700 mt-1">{enrichedClients.length}</div>
             <div className="text-[11px] text-slate-500">{metrics.inactiveCount} inactive (7d+)</div>
           </button>
 
-          <button
-            type="button"
-            onClick={() => setActiveTab('calls')}
-            className="text-left p-3.5 rounded-2xl border border-slate-200 bg-white shadow-sm hover:border-emerald-400"
-          >
+          <button type="button" onClick={() => setActiveTab('calls')} className="text-left p-3.5 rounded-2xl border border-slate-200 bg-white shadow-sm hover:border-emerald-400">
             <div className="text-[10px] font-bold uppercase text-slate-500">Voice AI Calls</div>
             <div className="text-xl font-extrabold text-emerald-600 mt-1">{data.voice_call_logs.length}</div>
             <div className="text-[11px] text-slate-500">Logged calls</div>
           </button>
 
-          <button
-            type="button"
-            onClick={() => setActiveTab('security')}
-            className="text-left p-3.5 rounded-2xl border border-slate-200 bg-white shadow-sm hover:border-slate-400"
-          >
+          <button type="button" onClick={() => setActiveTab('security')} className="text-left p-3.5 rounded-2xl border border-slate-200 bg-white shadow-sm hover:border-slate-400">
             <div className="text-[10px] font-bold uppercase text-slate-500">OTP / Tickets</div>
-            <div className="text-xl font-extrabold text-slate-900 mt-1">
-              {metrics.otpBlocked} / {metrics.openSupport}
-            </div>
+            <div className="text-xl font-extrabold text-slate-900 mt-1">{metrics.otpBlocked} / {metrics.openSupport}</div>
             <div className="text-[11px] text-slate-500">3/3 limit · Open help</div>
           </button>
         </section>
@@ -856,7 +958,14 @@ export default function AdminDashboardPage() {
             <button
               key={t.id}
               type="button"
-              onClick={() => { setActiveTab(t.id); if (t.id === 'sync') loadSyncStatus(); if (t.id === 'unmoderated') loadUnmoderated(); }}
+              onClick={() => {
+                setActiveTab(t.id);
+                if (t.id === 'sync') {
+                  loadSyncStatus();
+                  loadWebhookLogs();
+                }
+                if (t.id === 'unmoderated') loadUnmoderated();
+              }}
               className={`shrink-0 px-3.5 py-2 rounded-xl text-xs font-semibold border transition ${
                 activeTab === t.id
                   ? 'bg-slate-900 text-white border-slate-900'
@@ -869,7 +978,7 @@ export default function AdminDashboardPage() {
           ))}
         </nav>
 
-        {/* TAB 1: OVERVIEW (Funnel, Revenue Breakdown, Churn Alerts) */}
+        {/* TAB 1: OVERVIEW */}
         {activeTab === 'overview' && (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
@@ -910,9 +1019,7 @@ export default function AdminDashboardPage() {
               <div className="grid grid-cols-3 gap-2 text-center">
                 <div className="bg-amber-50 border border-amber-100 rounded-xl p-3">
                   <div className="text-[10px] font-bold text-amber-800 uppercase">Trial</div>
-                  <div className="text-lg font-extrabold text-amber-700">
-                    {enrichedClients.filter((c) => c.tier === 'trial').length}
-                  </div>
+                  <div className="text-lg font-extrabold text-amber-700">{enrichedClients.filter((c) => c.tier === 'trial').length}</div>
                 </div>
                 <div className="bg-blue-50 border border-blue-100 rounded-xl p-3">
                   <div className="text-[10px] font-bold text-blue-800 uppercase">Basic (₹{offerForm.basic_price})</div>
@@ -932,14 +1039,7 @@ export default function AdminDashboardPage() {
             <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm md:col-span-2 space-y-2">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-bold text-slate-900">Action Needed: Expiring / Expired Trials ({metrics.expiringCount})</h2>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSellerFilter('expiring');
-                    setActiveTab('sellers');
-                  }}
-                  className="text-xs font-semibold text-blue-700"
-                >
+                <button type="button" onClick={() => { setSellerFilter('expiring'); setActiveTab('sellers'); }} className="text-xs font-semibold text-blue-700">
                   Open All Sellers →
                 </button>
               </div>
@@ -947,56 +1047,32 @@ export default function AdminDashboardPage() {
                 <p className="text-xs text-slate-500">No trials expiring right now.</p>
               ) : (
                 <div className="divide-y divide-slate-100">
-                  {enrichedClients
-                    .filter((c) => c.isTrial && c.daysLeft <= 2)
-                    .slice(0, 8)
-                    .map((c) => (
-                      <div key={c.id} className="py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-                        <div>
-                          <div className="font-bold text-slate-900">{c.company_name || 'Unnamed Seller'}</div>
-                          <div className="text-slate-500">
-                            {c.email || '-'} · <span className="text-red-600 font-semibold">{c.daysLeft}d left</span>
-                          </div>
+                  {enrichedClients.filter((c) => c.isTrial && c.daysLeft <= 2).slice(0, 8).map((c) => (
+                    <div key={c.id} className="py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <button type="button" onClick={() => openSellerModal(c)} className="text-left hover:underline">
+                        <div className="font-bold text-slate-900">{c.company_name || 'Unnamed Seller'}</div>
+                        <div className="text-slate-500">
+                          {c.email || '-'} · <span className="text-red-600 font-semibold">{c.daysLeft}d left</span>
                         </div>
-                        <div className="flex flex-wrap gap-1.5">
-                          <button
-                            type="button"
-                            disabled={busyId === c.id}
-                            onClick={() => updateClient(c.id, { extend_days: 7 }, '+7 days trial added')}
-                            className="px-2.5 py-1 bg-amber-100 text-amber-900 rounded-lg font-semibold"
-                          >
-                            +7d Trial
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busyId === c.id}
-                            onClick={() => updateClient(c.id, { plan_tier: 'basic' }, 'Upgraded to Basic')}
-                            className="px-2.5 py-1 bg-blue-600 text-white rounded-lg font-semibold"
-                          >
-                            Set Basic
-                          </button>
-                          {cleanWaPhone(c.phone) && (
-                            <a
-                              href={`https://wa.me/${cleanWaPhone(c.phone)}?text=${encodeURIComponent(
-                                `Hello ${c.company_name || ''}, your BS Sangnex AI CRM trial is ending soon. Reply YES to activate the New Year Offer.`
-                              )}`}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="px-2.5 py-1 bg-emerald-600 text-white rounded-lg font-semibold"
-                            >
-                              WA Follow-Up
-                            </a>
-                          )}
-                        </div>
+                      </button>
+                      <div className="flex flex-wrap gap-1.5">
+                        <button type="button" disabled={busyId === c.id} onClick={() => updateClient(c.id, { extend_days: 7 }, '+7 days trial added')} className="px-2.5 py-1 bg-amber-100 text-amber-900 rounded-lg font-semibold">+7d Trial</button>
+                        <button type="button" disabled={busyId === c.id} onClick={() => updateClient(c.id, { plan_tier: 'basic' }, 'Upgraded to Basic')} className="px-2.5 py-1 bg-blue-600 text-white rounded-lg font-semibold">Set Basic</button>
+                        {cleanWaPhone(c.phone) && (
+                          <a href={`https://wa.me/${cleanWaPhone(c.phone)}?text=${encodeURIComponent(`Hello ${c.company_name || ''}, your BS Sangnex AI CRM trial is ending soon. Reply YES to activate the New Year Offer.`)}`} target="_blank" rel="noreferrer" className="px-2.5 py-1 bg-emerald-600 text-white rounded-lg font-semibold">
+                            WA Follow-Up
+                          </a>
+                        )}
                       </div>
-                    ))}
+                    </div>
+                  ))}
                 </div>
               )}
             </div>
           </div>
         )}
 
-        {/* TAB 2: SELLERS (Search, Filter, 1-Click Plan, Onboarding Ticks, Voice Toggle, Cost/Margin) */}
+        {/* TAB 2: SELLERS */}
         {activeTab === 'sellers' && (
           <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
             <div className="flex flex-wrap gap-2 items-center justify-between">
@@ -1044,26 +1120,24 @@ export default function AdminDashboardPage() {
                   return (
                     <div key={c.id} className="py-3.5 space-y-2.5">
                       <div className="flex flex-wrap items-start justify-between gap-2">
-                        <div className="space-y-0.5">
+                        <button
+                          type="button"
+                          onClick={() => openSellerModal(c)}
+                          className="text-left space-y-0.5 flex-1 min-w-[220px] rounded-xl p-1 -m-1 hover:bg-slate-50 transition"
+                        >
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-bold text-sm text-slate-900">
+                            <span className="font-bold text-sm text-indigo-700 hover:underline">
                               {c.company_name || 'Unnamed Company'}
                             </span>
-                            <span
-                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
-                                c.tier === 'pro'
-                                  ? 'bg-emerald-100 text-emerald-800'
-                                  : c.tier === 'basic'
-                                  ? 'bg-blue-100 text-blue-800'
-                                  : 'bg-amber-100 text-amber-800'
-                              }`}
-                            >
+                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                              c.tier === 'pro' ? 'bg-emerald-100 text-emerald-800'
+                                : c.tier === 'basic' ? 'bg-blue-100 text-blue-800'
+                                : 'bg-amber-100 text-amber-800'
+                            }`}>
                               {PLAN_LABELS[c.tier] || c.tier}
                             </span>
                             {c.is_suspended && (
-                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-100 text-red-700">
-                                SUSPENDED
-                              </span>
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-100 text-red-700">SUSPENDED</span>
                             )}
                             {c.isTrial && (
                               <span className={`text-[11px] font-semibold ${c.daysLeft <= 2 ? 'text-red-600' : 'text-slate-500'}`}>
@@ -1072,8 +1146,7 @@ export default function AdminDashboardPage() {
                             )}
                           </div>
                           <div className="text-xs text-slate-500">
-                            {c.email || 'No email'} · {c.phone || 'No phone'} · Leads: <strong>{c.leadCount}</strong> ·
-                            Inactive: <strong>{c.inactiveDays}d</strong>
+                            {c.email || 'No email'} · {c.phone || 'No phone'} · Leads: <strong>{c.leadCount}</strong> · Inactive: <strong>{c.inactiveDays}d</strong>
                           </div>
                           <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-600 pt-0.5">
                             <span>Onboarding: <strong>{c.doneSteps}/4</strong></span>
@@ -1087,90 +1160,22 @@ export default function AdminDashboardPage() {
                               </span>
                             )}
                           </div>
-                        </div>
+                        </button>
 
                         <div className="flex flex-wrap gap-1.5">
-                          <button
-                            type="button"
-                            disabled={busyId === c.id}
-                            onClick={() => updateClient(c.id, { extend_days: 7 }, '+7 days trial extended')}
-                            className="px-2.5 py-1 bg-amber-50 text-amber-800 border border-amber-200 rounded-lg text-[11px] font-semibold"
-                          >
-                            +7d Trial
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busyId === c.id}
-                            onClick={() => updateClient(c.id, { plan_tier: 'basic' }, 'Plan set to Basic')}
-                            className="px-2.5 py-1 bg-blue-50 text-blue-800 border border-blue-200 rounded-lg text-[11px] font-semibold"
-                          >
-                            Basic
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busyId === c.id}
-                            onClick={() => updateClient(c.id, { plan_tier: 'pro' }, 'Plan set to Pro')}
-                            className="px-2.5 py-1 bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-lg text-[11px] font-semibold"
-                          >
-                            Pro
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busyId === c.id}
-                            onClick={() =>
-                              updateClient(
-                                c.id,
-                                { is_suspended: !c.is_suspended },
-                                c.is_suspended ? 'Seller resumed' : 'Seller suspended'
-                              )
-                            }
-                            className="px-2.5 py-1 bg-red-50 text-red-700 border border-red-200 rounded-lg text-[11px] font-semibold"
-                          >
-                            {c.is_suspended ? 'Resume' : 'Suspend'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setPreviewSeller(c);
-                              setPlivoDraft(c.plivo_number || '');
-                              setMinLimitDraft(Number(c.voice_minutes_limit || 100));
-                              setSellerNoteDraft(c.admin_notes || '');
-                              setLoadingFlags(true);
-                              setFeatureFlagsDraft(c.feature_flags && typeof c.feature_flags === 'object' ? { ...c.feature_flags } : {});
-                              fetch(`${BACKEND_URL}/api/crm/access?client_id=${encodeURIComponent(c.id)}`)
-                                .then((r) => r.json())
-                                .then((j) => {
-                                  if (j?.ok && j.features) setFeatureFlagsDraft(j.features);
-                                })
-                                .catch(() => {})
-                                .finally(() => setLoadingFlags(false));
-                            }}
-                            className="px-2.5 py-1 bg-slate-900 text-white rounded-lg text-[11px] font-semibold"
-                          >
-                            Inspect
-                          </button>
+                          <button type="button" disabled={busyId === c.id} onClick={() => updateClient(c.id, { extend_days: 7 }, '+7 days trial extended')} className="px-2.5 py-1 bg-amber-50 text-amber-800 border border-amber-200 rounded-lg text-[11px] font-semibold">+7d Trial</button>
+                          <button type="button" disabled={busyId === c.id} onClick={() => updateClient(c.id, { plan_tier: 'basic' }, 'Plan set to Basic')} className="px-2.5 py-1 bg-blue-50 text-blue-800 border border-blue-200 rounded-lg text-[11px] font-semibold">Basic</button>
+                          <button type="button" disabled={busyId === c.id} onClick={() => updateClient(c.id, { plan_tier: 'pro' }, 'Plan set to Pro')} className="px-2.5 py-1 bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-lg text-[11px] font-semibold">Pro</button>
+                          <button type="button" disabled={busyId === c.id} onClick={() => updateClient(c.id, { is_suspended: !c.is_suspended }, c.is_suspended ? 'Seller resumed' : 'Seller suspended')} className="px-2.5 py-1 bg-red-50 text-red-700 border border-red-200 rounded-lg text-[11px] font-semibold">{c.is_suspended ? 'Resume' : 'Suspend'}</button>
+                          <button type="button" onClick={() => openSellerModal(c)} className="px-2.5 py-1 bg-slate-900 text-white rounded-lg text-[11px] font-semibold">Edit / Inspect</button>
                         </div>
                       </div>
 
                       {voiceUrl && (
                         <div className="flex flex-wrap items-center gap-2 text-[11px] bg-slate-50 border border-slate-100 rounded-xl px-3 py-1.5">
                           <span className="font-mono text-slate-700 truncate max-w-full">{voiceUrl}</span>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              navigator.clipboard?.writeText(voiceUrl);
-                              showToast('Voice link copied');
-                            }}
-                            className="text-blue-700 font-semibold"
-                          >
-                            Copy
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busyId === c.voice?.id}
-                            onClick={() => toggleVoiceSeller(c.voice.id, c.voice.is_active === false)}
-                            className={`font-semibold ${c.voice?.is_active === false ? 'text-emerald-700' : 'text-red-600'}`}
-                          >
+                          <button type="button" onClick={() => { navigator.clipboard?.writeText(voiceUrl); showToast('Voice link copied'); }} className="text-blue-700 font-semibold">Copy</button>
+                          <button type="button" disabled={busyId === c.voice?.id} onClick={() => toggleVoiceSeller(c.voice.id, c.voice.is_active === false)} className={`font-semibold ${c.voice?.is_active === false ? 'text-emerald-700' : 'text-red-600'}`}>
                             {c.voice?.is_active === false ? 'Enable Voice' : 'Disable Voice'}
                           </button>
                         </div>
@@ -1183,7 +1188,7 @@ export default function AdminDashboardPage() {
           </div>
         )}
 
-        {/* TAB 3: ABANDONED / PARTIAL SIGNUPS (Status + Notes + WA) */}
+        {/* TAB 3: SIGNUPS */}
         {activeTab === 'signups' && (
           <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
             <h2 className="text-sm font-bold text-slate-900">Abandoned / Partial Registrations ({data.signup_leads.length})</h2>
@@ -1195,63 +1200,29 @@ export default function AdminDashboardPage() {
                   <div key={row.id} className="py-3 space-y-2 text-xs">
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div>
-                        <div className="font-bold text-slate-900">
-                          {row.company_name || row.full_name || row.email}
-                        </div>
+                        <div className="font-bold text-slate-900">{row.company_name || row.full_name || row.email}</div>
                         <div className="text-slate-500">
-                          {row.email} · {row.phone || 'No phone'} · Stage: <strong>{row.status || 'started'}</strong> ·{' '}
-                          {fmtDate(row.updated_at || row.created_at)}
+                          {row.email} · {row.phone || 'No phone'} · Stage: <strong>{row.status || 'started'}</strong> · {fmtDate(row.updated_at || row.created_at)}
                         </div>
                       </div>
                       <div className="flex flex-wrap gap-1.5">
                         {cleanWaPhone(row.phone) && (
                           <>
-                            <a
-                              href={`https://wa.me/${cleanWaPhone(row.phone)}?text=${encodeURIComponent(
-                                `Hello ${row.full_name || ''}, need help finishing your BS Sangnex AI CRM setup?`
-                              )}`}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="px-2.5 py-1 bg-emerald-600 text-white rounded-lg font-semibold"
-                            >
-                              WhatsApp
-                            </a>
-                            <a
-                              href={`tel:${row.phone}`}
-                              className="px-2.5 py-1 bg-slate-900 text-white rounded-lg font-semibold"
-                            >
-                              Call
-                            </a>
+                            <a href={`https://wa.me/${cleanWaPhone(row.phone)}?text=${encodeURIComponent(`Hello ${row.full_name || ''}, need help finishing your BS Sangnex AI CRM setup?`)}`} target="_blank" rel="noreferrer" className="px-2.5 py-1 bg-emerald-600 text-white rounded-lg font-semibold">WhatsApp</a>
+                            <a href={`tel:${row.phone}`} className="px-2.5 py-1 bg-slate-900 text-white rounded-lg font-semibold">Call</a>
                           </>
                         )}
                       </div>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
-                      <select
-                        value={row.admin_status || 'new'}
-                        onChange={(e) => updateSignupLead(row.id, e.target.value)}
-                        className="px-2.5 py-1.5 border border-slate-200 rounded-lg bg-slate-50 font-semibold"
-                      >
+                      <select value={row.admin_status || 'new'} onChange={(e) => updateSignupLead(row.id, e.target.value)} className="px-2.5 py-1.5 border border-slate-200 rounded-lg bg-slate-50 font-semibold">
                         <option value="new">New</option>
                         <option value="contacted">Contacted</option>
                         <option value="converted">Converted</option>
                         <option value="not_interested">Not Interested</option>
                       </select>
-                      <input
-                        type="text"
-                        value={signupNotes[row.id] ?? ''}
-                        onChange={(e) => setSignupNotes((prev) => ({ ...prev, [row.id]: e.target.value }))}
-                        placeholder="Add follow-up note..."
-                        className="flex-1 min-w-[180px] px-2.5 py-1.5 border border-slate-200 rounded-lg"
-                      />
-                      <button
-                        type="button"
-                        disabled={busyId === row.id}
-                        onClick={() => updateSignupLead(row.id, row.admin_status || 'contacted')}
-                        className="px-3 py-1.5 bg-blue-700 text-white rounded-lg font-semibold"
-                      >
-                        Save
-                      </button>
+                      <input type="text" value={signupNotes[row.id] ?? ''} onChange={(e) => setSignupNotes((prev) => ({ ...prev, [row.id]: e.target.value }))} placeholder="Add follow-up note..." className="flex-1 min-w-[180px] px-2.5 py-1.5 border border-slate-200 rounded-lg" />
+                      <button type="button" disabled={busyId === row.id} onClick={() => updateSignupLead(row.id, row.admin_status || 'contacted')} className="px-3 py-1.5 bg-blue-700 text-white rounded-lg font-semibold">Save</button>
                     </div>
                   </div>
                 ))}
@@ -1260,18 +1231,12 @@ export default function AdminDashboardPage() {
           </div>
         )}
 
-        {/* TAB 4: VOICE AI CALL LOGS */}
+        {/* TAB 4: VOICE AI */}
         {activeTab === 'calls' && (
           <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-sm font-bold text-slate-900">Voice AI Call Logs ({filteredCalls.length})</h2>
-              <input
-                type="text"
-                value={callSearch}
-                onChange={(e) => setCallSearch(e.target.value)}
-                placeholder="Search caller, seller, language, summary..."
-                className="w-full sm:w-64 px-3 py-1.5 border border-slate-200 rounded-xl text-xs"
-              />
+              <input type="text" value={callSearch} onChange={(e) => setCallSearch(e.target.value)} placeholder="Search caller, seller, language, summary..." className="w-full sm:w-64 px-3 py-1.5 border border-slate-200 rounded-xl text-xs" />
             </div>
             {filteredCalls.length === 0 ? (
               <p className="text-xs text-slate-500">No Voice AI calls found.</p>
@@ -1282,9 +1247,7 @@ export default function AdminDashboardPage() {
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="font-bold text-slate-900">
                         {l.caller_name || 'Buyer'} ({l.caller_phone || '-'})
-                        <span className="ml-2 font-normal text-slate-500">
-                          {l.seller_slug || '-'} · {l.language || '-'} · {l.duration_sec || l.duration || 0}s
-                        </span>
+                        <span className="ml-2 font-normal text-slate-500">{l.seller_slug || '-'} · {l.language || '-'} · {l.duration_sec || l.duration || 0}s</span>
                       </div>
                       <span className="text-slate-400">{fmtDate(l.created_at)}</span>
                     </div>
@@ -1296,7 +1259,7 @@ export default function AdminDashboardPage() {
           </div>
         )}
 
-        {/* TAB 5: SECURITY & OTP MONITOR */}
+        {/* TAB 5: SECURITY */}
         {activeTab === 'security' && (
           <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
             <h2 className="text-sm font-bold text-slate-900">Today&apos;s OTP Rate Monitor (Max 3 OTP / Day)</h2>
@@ -1310,13 +1273,7 @@ export default function AdminDashboardPage() {
                       <div className="font-semibold text-slate-900">{o.email}</div>
                       <div className="text-slate-500">Last: {fmtDate(o.last_otp_at)}</div>
                     </div>
-                    <span
-                      className={`px-2.5 py-1 rounded-full font-bold ${
-                        Number(o.otp_count) >= 3
-                          ? 'bg-red-100 text-red-700'
-                          : 'bg-slate-100 text-slate-700'
-                      }`}
-                    >
+                    <span className={`px-2.5 py-1 rounded-full font-bold ${Number(o.otp_count) >= 3 ? 'bg-red-100 text-red-700' : 'bg-slate-100 text-slate-700'}`}>
                       {o.otp_count} / 3 OTP
                     </span>
                   </div>
@@ -1326,7 +1283,7 @@ export default function AdminDashboardPage() {
           </div>
         )}
 
-        {/* TAB 6: SUPPORT QUEUE */}
+        {/* TAB 6: SUPPORT */}
         {activeTab === 'support' && (
           <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
             <h2 className="text-sm font-bold text-slate-900">Seller Help &amp; Callback Requests ({data.support_requests.length})</h2>
@@ -1337,26 +1294,13 @@ export default function AdminDashboardPage() {
                 {data.support_requests.map((r) => (
                   <div key={r.id} className="py-3 flex flex-wrap items-start justify-between gap-2">
                     <div className="space-y-0.5">
-                      <div className="font-bold text-slate-900">
-                        {r.company_name || r.email} — {r.subject}
-                      </div>
+                      <div className="font-bold text-slate-900">{r.company_name || r.email} — {r.subject}</div>
                       <div className="text-slate-500">{r.email} · {r.phone || '-'} · {fmtDate(r.created_at)}</div>
                       <p className="text-slate-700">{r.message}</p>
                     </div>
-                    <div className="flex gap-1.5">
-                      <button
-                        type="button"
-                        disabled={busyId === r.id}
-                        onClick={() => resolveSupport(r.id, r.status === 'resolved' ? 'open' : 'resolved')}
-                        className={`px-2.5 py-1 rounded-lg font-semibold ${
-                          r.status === 'resolved'
-                            ? 'bg-emerald-100 text-emerald-800'
-                            : 'bg-slate-900 text-white'
-                        }`}
-                      >
-                        {r.status === 'resolved' ? 'Resolved (Reopen)' : 'Mark Resolved'}
-                      </button>
-                    </div>
+                    <button type="button" disabled={busyId === r.id} onClick={() => resolveSupport(r.id, r.status === 'resolved' ? 'open' : 'resolved')} className={`px-2.5 py-1 rounded-lg font-semibold ${r.status === 'resolved' ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-900 text-white'}`}>
+                      {r.status === 'resolved' ? 'Resolved (Reopen)' : 'Mark Resolved'}
+                    </button>
                   </div>
                 ))}
               </div>
@@ -1364,113 +1308,50 @@ export default function AdminDashboardPage() {
           </div>
         )}
 
-        {/* TAB 7: LIVE OFFER & ANNOUNCEMENT BANNER EDITOR */}
+        {/* TAB 7: OFFERS */}
         {activeTab === 'offers' && (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-bold text-slate-900">Dynamic Offer Banner</h2>
                 <label className="inline-flex items-center gap-2 text-xs font-semibold">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(offerForm.enabled)}
-                    onChange={(e) => setOfferForm((p) => ({ ...p, enabled: e.target.checked }))}
-                  />
+                  <input type="checkbox" checked={Boolean(offerForm.enabled)} onChange={(e) => setOfferForm((p) => ({ ...p, enabled: e.target.checked }))} />
                   Enabled
                 </label>
               </div>
-              <input
-                type="text"
-                value={offerForm.badge || ''}
-                onChange={(e) => setOfferForm((p) => ({ ...p, badge: e.target.value }))}
-                placeholder="Offer badge text"
-                className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs"
-              />
-              <textarea
-                rows={2}
-                value={offerForm.text || ''}
-                onChange={(e) => setOfferForm((p) => ({ ...p, text: e.target.value }))}
-                placeholder="Main banner message"
-                className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs"
-              />
+              <input type="text" value={offerForm.badge || ''} onChange={(e) => setOfferForm((p) => ({ ...p, badge: e.target.value }))} placeholder="Offer badge text" className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs" />
+              <textarea rows={2} value={offerForm.text || ''} onChange={(e) => setOfferForm((p) => ({ ...p, text: e.target.value }))} placeholder="Main banner message" className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs" />
               <div className="grid grid-cols-3 gap-2">
                 <label className="text-[11px] text-slate-600">
                   Basic (₹)
-                  <input
-                    type="number"
-                    value={offerForm.basic_price ?? 999}
-                    onChange={(e) => setOfferForm((p) => ({ ...p, basic_price: Number(e.target.value) }))}
-                    className="mt-1 w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs"
-                  />
+                  <input type="number" value={offerForm.basic_price ?? 999} onChange={(e) => setOfferForm((p) => ({ ...p, basic_price: Number(e.target.value) }))} className="mt-1 w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs" />
                 </label>
                 <label className="text-[11px] text-slate-600">
                   Pro (₹)
-                  <input
-                    type="number"
-                    value={offerForm.pro_price ?? 1999}
-                    onChange={(e) => setOfferForm((p) => ({ ...p, pro_price: Number(e.target.value) }))}
-                    className="mt-1 w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs"
-                  />
+                  <input type="number" value={offerForm.pro_price ?? 1999} onChange={(e) => setOfferForm((p) => ({ ...p, pro_price: Number(e.target.value) }))} className="mt-1 w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs" />
                 </label>
                 <label className="text-[11px] text-slate-600">
                   Expiry Date
-                  <input
-                    type="date"
-                    value={offerForm.expires_at || ''}
-                    onChange={(e) => setOfferForm((p) => ({ ...p, expires_at: e.target.value }))}
-                    className="mt-1 w-full px-2 py-1.5 border border-slate-200 rounded-lg text-xs"
-                  />
+                  <input type="date" value={offerForm.expires_at || ''} onChange={(e) => setOfferForm((p) => ({ ...p, expires_at: e.target.value }))} className="mt-1 w-full px-2 py-1.5 border border-slate-200 rounded-lg text-xs" />
                 </label>
               </div>
-              <button
-                type="button"
-                disabled={busyId === 'offer_banner'}
-                onClick={() => saveSetting('offer_banner', offerForm, 'Offer banner')}
-                className="w-full py-2 bg-blue-700 text-white rounded-xl text-xs font-semibold"
-              >
-                Save Offer Banner Live
-              </button>
+              <button type="button" disabled={busyId === 'offer_banner'} onClick={() => saveSetting('offer_banner', offerForm, 'Offer banner')} className="w-full py-2 bg-blue-700 text-white rounded-xl text-xs font-semibold">Save Offer Banner Live</button>
             </div>
 
             <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
               <h2 className="text-sm font-bold text-slate-900">Global Announcement / Maintenance</h2>
               <div className="flex flex-wrap gap-4 text-xs font-semibold">
                 <label className="inline-flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(announceForm.enabled)}
-                    onChange={(e) => setAnnounceForm((p) => ({ ...p, enabled: e.target.checked }))}
-                  />
+                  <input type="checkbox" checked={Boolean(announceForm.enabled)} onChange={(e) => setAnnounceForm((p) => ({ ...p, enabled: e.target.checked }))} />
                   Show Banner
                 </label>
                 <label className="inline-flex items-center gap-2 text-red-700">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(announceForm.maintenance_mode)}
-                    onChange={(e) =>
-                      setAnnounceForm((p) => ({ ...p, maintenance_mode: e.target.checked }))
-                    }
-                  />
+                  <input type="checkbox" checked={Boolean(announceForm.maintenance_mode)} onChange={(e) => setAnnounceForm((p) => ({ ...p, maintenance_mode: e.target.checked }))} />
                   Maintenance Mode
                 </label>
               </div>
-              <textarea
-                rows={3}
-                value={announceForm.message || ''}
-                onChange={(e) => setAnnounceForm((p) => ({ ...p, message: e.target.value }))}
-                placeholder="e.g. Scheduled update tonight at 11:30 PM IST (5 min downtime)."
-                className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs"
-              />
-              <button
-                type="button"
-                disabled={busyId === 'announcement_banner'}
-                onClick={() =>
-                  saveSetting('announcement_banner', announceForm, 'Announcement banner')
-                }
-                className="w-full py-2 bg-slate-900 text-white rounded-xl text-xs font-semibold"
-              >
-                Save Announcement Live
-              </button>
+              <textarea rows={3} value={announceForm.message || ''} onChange={(e) => setAnnounceForm((p) => ({ ...p, message: e.target.value }))} placeholder="e.g. Scheduled update tonight at 11:30 PM IST (5 min downtime)." className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs" />
+              <button type="button" disabled={busyId === 'announcement_banner'} onClick={() => saveSetting('announcement_banner', announceForm, 'Announcement banner')} className="w-full py-2 bg-slate-900 text-white rounded-xl text-xs font-semibold">Save Announcement Live</button>
             </div>
           </div>
         )}
@@ -1487,9 +1368,7 @@ export default function AdminDashboardPage() {
                   <div key={a.id} className="py-2.5 flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <span className="font-bold text-slate-900">{a.action}</span>{' '}
-                      <span className="text-slate-500">
-                        on {a.target_type} ({a.target_id || '-'}) by <strong>{a.admin_email}</strong>
-                      </span>
+                      <span className="text-slate-500">on {a.target_type} ({a.target_id || '-'}) by <strong>{a.admin_email}</strong></span>
                     </div>
                     <span className="text-slate-400">{fmtDate(a.created_at)}</span>
                   </div>
@@ -1499,24 +1378,222 @@ export default function AdminDashboardPage() {
           </div>
         )}
 
-        {/* TAB 9: ONE-STOP LEAD SYNC DIAGNOSTICS */}
+        {/* TAB 9: LEAD SYNC CONTROL CENTER + WEBHOOK ERROR LOGS (BS SANGNEX & INDIAMART) */}
         {activeTab === 'sync' && (
           <div className="space-y-4">
             <div className="bg-white border border-slate-200 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="text-sm font-bold text-slate-900">Lead Sync Control Center</h2>
                 <p className="text-xs text-slate-500">
-                  Check BS SANGNEX, TradeIndia, IndiaMART &amp; WhatsApp status per seller, test webhooks, and trigger TradeIndia sync manually.
+                  Check BS SANGNEX, IndiaMART, TradeIndia &amp; WhatsApp status per seller, test webhooks, and view exact failed incoming enquiry reasons.
                 </p>
               </div>
-              <button
-                type="button"
-                disabled={syncLoading}
-                onClick={loadSyncStatus}
-                className="px-3 py-1.5 bg-slate-900 text-white rounded-lg text-xs font-semibold disabled:opacity-50"
-              >
-                {syncLoading ? 'Refreshing...' : 'Refresh Status'}
-              </button>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowErrorGuide((v) => !v)}
+                  className="px-3 py-1.5 bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-lg text-xs font-semibold"
+                >
+                  {showErrorGuide ? 'Hide Error Fix Guide' : 'Error Fix Guide'}
+                </button>
+                <button
+                  type="button"
+                  disabled={syncLoading}
+                  onClick={() => { loadSyncStatus(); loadWebhookLogs(); }}
+                  className="px-3 py-1.5 bg-slate-900 text-white rounded-lg text-xs font-semibold disabled:opacity-50"
+                >
+                  {syncLoading ? 'Refreshing...' : 'Refresh All'}
+                </button>
+              </div>
+            </div>
+
+            {/* COLLAPSIBLE ERROR FIX GUIDE */}
+            {showErrorGuide && (
+              <div className="bg-indigo-50/50 border border-indigo-200 rounded-2xl p-4 space-y-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900">
+                      Error Fix Guide (BS SANGNEX, IndiaMART &amp; TradeIndia)
+                    </h3>
+                    <p className="text-[11px] text-slate-600">
+                      Jab bhi koi enquiry land na ho ya webhook error aaye, neeche diye gaye fix follow karo.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowErrorGuide(false)}
+                    className="text-xs font-bold text-indigo-700 px-2 py-0.5"
+                  >
+                    Close
+                  </button>
+                </div>
+
+                <div className="overflow-x-auto bg-white border border-indigo-100 rounded-xl">
+                  <table className="w-full text-left text-[11px] border-collapse">
+                    <thead className="bg-slate-50 text-slate-700 border-b border-slate-200">
+                      <tr>
+                        <th className="py-2 px-3 font-bold">Error Message</th>
+                        <th className="py-2 px-3 font-bold">Kya dikkat hai</th>
+                        <th className="py-2 px-3 font-bold">Kaise sahi karein</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 text-slate-700">
+                      <tr>
+                        <td className="py-2 px-3 font-mono text-red-700">Invalid webhook token (HTTP 401)</td>
+                        <td className="py-2 px-3">Source portal aur CRM ka token alag hai</td>
+                        <td className="py-2 px-3">Seller Settings se token copy karke seller.bssangnex.com ya IndiaMART mein bilkul wahi token paste karke Save karo.</td>
+                      </tr>
+                      <tr>
+                        <td className="py-2 px-3 font-mono text-red-700">Integration row not found / Disabled</td>
+                        <td className="py-2 px-3">Toggle OFF hai ya setup nahi hua</td>
+                        <td className="py-2 px-3">Seller ko bolo Settings mein us source ka toggle ON karke token Save kare.</td>
+                      </tr>
+                      <tr>
+                        <td className="py-2 px-3 font-mono text-amber-800">Missing TradeIndia credentials</td>
+                        <td className="py-2 px-3">api_url, user_id, profile_id ya api_key khali hai</td>
+                        <td className="py-2 px-3">Error mein likhi field Seller Settings mein bhar kar Save karo.</td>
+                      </tr>
+                      <tr>
+                        <td className="py-2 px-3 font-mono text-red-700">TradeIndia HTTP 401 / 403</td>
+                        <td className="py-2 px-3">API key galat ya expire ho chuki hai</td>
+                        <td className="py-2 px-3">TradeIndia seller panel se nayi API key / user ID check karke update karo.</td>
+                      </tr>
+                      <tr>
+                        <td className="py-2 px-3 font-mono text-amber-800">Non-JSON response / object instead of array</td>
+                        <td className="py-2 px-3">api_url galat hai ya TradeIndia error bhej raha hai</td>
+                        <td className="py-2 px-3">Black result bar mein response text padho aur URL / date format check karo.</td>
+                      </tr>
+                      <tr>
+                        <td className="py-2 px-3 font-mono text-red-700">table webhook_logs does not exist</td>
+                        <td className="py-2 px-3">SQL migration run nahi hua hai</td>
+                        <td className="py-2 px-3">Supabase → SQL Editor mein sql/webhook_logs.sql paste karke Run karo.</td>
+                      </tr>
+                      <tr>
+                        <td className="py-2 px-3 font-semibold text-slate-900">Koi log hi nahi aa raha</td>
+                        <td className="py-2 px-3">Source se request Render tak nahi pahunch rahi</td>
+                        <td className="py-2 px-3">Copy BS URL / Copy IM URL karke source portal mein exact URL verify karo.</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="text-[11px] text-slate-600 bg-white border border-indigo-100 rounded-xl p-2.5">
+                  <strong>Fetch Window:</strong> <strong>TradeIndia</strong> (Sync TI Now) pichhle <strong>7 din</strong> ki enquiries fetch karta hai (max 20 per click). <strong>BS SANGNEX</strong> aur <strong>IndiaMART</strong> real-time webhook hain — connect hone ke baad har nayi enquiry turant land hoti hai.
+                </div>
+              </div>
+            )}
+
+            {/* LIVE INCOMING WEBHOOK LOGS PANEL */}
+            <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">
+                    Webhook Error &amp; Event Logs (BS SANGNEX &amp; IndiaMART)
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    Shows why incoming enquiries failed (invalid token, missing phone, seller not found, etc.).
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  <select
+                    value={webhookProviderFilter}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setWebhookProviderFilter(val);
+                      loadWebhookLogs(val, webhookStatusFilter);
+                    }}
+                    className="px-2.5 py-1.5 border border-slate-200 rounded-lg text-[11px] font-semibold bg-slate-50"
+                  >
+                    <option value="all">All Sources</option>
+                    <option value="bs_sangnex">BS SANGNEX</option>
+                    <option value="indiamart">IndiaMART</option>
+                  </select>
+                  <select
+                    value={webhookStatusFilter}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setWebhookStatusFilter(val);
+                      loadWebhookLogs(webhookProviderFilter, val);
+                    }}
+                    className="px-2.5 py-1.5 border border-slate-200 rounded-lg text-[11px] font-semibold bg-slate-50"
+                  >
+                    <option value="failed">Failed Only</option>
+                    <option value="all">All Events</option>
+                    <option value="success">Success</option>
+                    <option value="skipped">Skipped</option>
+                  </select>
+                  <button
+                    type="button"
+                    disabled={webhookLogsLoading}
+                    onClick={() => loadWebhookLogs()}
+                    className="px-2.5 py-1.5 bg-slate-900 text-white rounded-lg text-[11px] font-semibold disabled:opacity-50"
+                  >
+                    {webhookLogsLoading ? 'Loading...' : 'Refresh Logs'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busyId === 'clear-wlogs'}
+                    onClick={clearWebhookLogs}
+                    className="px-2.5 py-1.5 bg-red-50 text-red-700 border border-red-200 rounded-lg text-[11px] font-semibold disabled:opacity-50"
+                  >
+                    Clear
+                  </button>
+                </div>
+              </div>
+
+              {webhookLogsMsg ? (
+                <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+                  {webhookLogsMsg}
+                </div>
+              ) : webhookLogsLoading && webhookLogs.length === 0 ? (
+                <div className="text-xs text-slate-500 py-3 text-center">Loading webhook logs...</div>
+              ) : webhookLogs.length === 0 ? (
+                <div className="rounded-xl bg-slate-50 border border-slate-100 p-3 text-xs text-slate-500 text-center">
+                  No matching webhook logs yet.
+                </div>
+              ) : (
+                <div className="divide-y divide-slate-100 max-h-80 overflow-y-auto">
+                  {webhookLogs.map((lg) => (
+                    <div key={lg.id} className="py-2.5 text-xs space-y-1">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                            lg.provider === 'indiamart'
+                              ? 'bg-amber-100 text-amber-800'
+                              : 'bg-indigo-100 text-indigo-800'
+                          }`}>
+                            {lg.provider === 'indiamart' ? 'IndiaMART' : 'BS SANGNEX'}
+                          </span>
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                            lg.status === 'failed'
+                              ? 'bg-red-100 text-red-700'
+                              : lg.status === 'success'
+                              ? 'bg-emerald-100 text-emerald-700'
+                              : 'bg-slate-100 text-slate-700'
+                          }`}>
+                            {lg.status}
+                          </span>
+                          {lg.http_status && (
+                            <span className="text-[10px] font-mono text-slate-500">HTTP {lg.http_status}</span>
+                          )}
+                          {lg.token_hint && (
+                            <span className="text-[10px] font-mono text-slate-500">token: {lg.token_hint}</span>
+                          )}
+                        </div>
+                        <span className="text-[11px] text-slate-400">{fmtDate(lg.created_at)}</span>
+                      </div>
+                      <div className={`font-medium ${lg.status === 'failed' ? 'text-red-700' : 'text-slate-700'}`}>
+                        {lg.error_message || 'No error message recorded'}
+                      </div>
+                      {lg.payload_preview && (
+                        <div className="font-mono text-[10px] bg-slate-50 border border-slate-100 rounded-lg px-2.5 py-1.5 text-slate-600 break-all">
+                          {lg.payload_preview}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             {syncLoading && syncList.length === 0 ? (
@@ -1525,7 +1602,7 @@ export default function AdminDashboardPage() {
               </div>
             ) : syncList.length === 0 ? (
               <div className="bg-white border rounded-2xl p-6 text-center text-xs text-slate-500">
-                No sellers found yet. Tap Refresh Status.
+                No sellers found yet. Tap Refresh All.
               </div>
             ) : (
               <div className="space-y-3">
@@ -1539,9 +1616,7 @@ export default function AdminDashboardPage() {
                             {s.plan_tier}
                           </span>
                           {!s.is_active && (
-                            <span className="px-2 py-0.5 rounded bg-red-50 text-[10px] font-bold text-red-700">
-                              Inactive
-                            </span>
+                            <span className="px-2 py-0.5 rounded bg-red-50 text-[10px] font-bold text-red-700">Inactive</span>
                           )}
                         </div>
                         <div className="text-xs text-slate-500 mt-0.5">
@@ -1552,11 +1627,33 @@ export default function AdminDashboardPage() {
                       <div className="flex flex-wrap gap-1.5">
                         <button
                           type="button"
-                          disabled={busyId === `bs-${s.client_id}`}
-                          onClick={() => testBsWebhook(s.client_id)}
+                          onClick={() => { navigator.clipboard?.writeText(s.bs_sangnex.webhook_url); showToast('BS SANGNEX webhook URL copied'); }}
+                          className="px-2.5 py-1.5 bg-slate-100 text-slate-700 border border-slate-200 rounded-lg text-[11px] font-semibold"
+                        >
+                          Copy BS URL
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => { navigator.clipboard?.writeText(s.indiamart.webhook_url); showToast('IndiaMART webhook URL copied'); }}
+                          className="px-2.5 py-1.5 bg-slate-100 text-slate-700 border border-slate-200 rounded-lg text-[11px] font-semibold"
+                        >
+                          Copy IM URL
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busyId === `bs_sangnex-${s.client_id}`}
+                          onClick={() => testWebhook(s.client_id, 'bs_sangnex')}
                           className="px-2.5 py-1.5 bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-lg text-[11px] font-semibold disabled:opacity-50"
                         >
-                          {busyId === `bs-${s.client_id}` ? 'Testing...' : 'Test BS Webhook'}
+                          {busyId === `bs_sangnex-${s.client_id}` ? 'Testing...' : 'Test BS'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busyId === `indiamart-${s.client_id}`}
+                          onClick={() => testWebhook(s.client_id, 'indiamart')}
+                          className="px-2.5 py-1.5 bg-orange-50 text-orange-700 border border-orange-200 rounded-lg text-[11px] font-semibold disabled:opacity-50"
+                        >
+                          {busyId === `indiamart-${s.client_id}` ? 'Testing...' : 'Test IM'}
                         </button>
                         <button
                           type="button"
@@ -1564,7 +1661,7 @@ export default function AdminDashboardPage() {
                           onClick={() => runTradeIndiaSyncNow(s.client_id)}
                           className="px-2.5 py-1.5 bg-amber-50 text-amber-800 border border-amber-200 rounded-lg text-[11px] font-semibold disabled:opacity-50"
                         >
-                          {busyId === `ti-${s.client_id}` ? 'Syncing...' : 'Sync TradeIndia Now'}
+                          {busyId === `ti-${s.client_id}` ? 'Syncing...' : 'Sync TI Now'}
                         </button>
                       </div>
                     </div>
@@ -1579,14 +1676,10 @@ export default function AdminDashboardPage() {
                       <div className={`rounded-xl border p-2.5 ${s.tradeindia.ready ? 'bg-emerald-50/70 border-emerald-200' : 'bg-slate-50 border-slate-200'}`}>
                         <div className="font-bold text-slate-800">TradeIndia</div>
                         <div className="text-slate-600 mt-0.5">
-                          {s.tradeindia.ready
-                            ? 'Ready'
-                            : !s.tradeindia.enabled
-                            ? 'Disabled'
-                            : `Missing: ${s.tradeindia.missing_fields.join(', ')}`}
+                          {s.tradeindia.ready ? 'Ready' : !s.tradeindia.enabled ? 'Disabled' : `Missing: ${s.tradeindia.missing_fields.join(', ')}`}
                         </div>
                       </div>
-                      <div className={`rounded-xl border p-2.5 ${s.indiamart.enabled ? 'bg-emerald-50/70 border-emerald-200' : 'bg-slate-50 border-slate-200'}`}>
+                      <div className={`rounded-xl border p-2.5 ${s.indiamart.enabled && s.indiamart.has_token ? 'bg-emerald-50/70 border-emerald-200' : 'bg-slate-50 border-slate-200'}`}>
                         <div className="font-bold text-slate-800">IndiaMART</div>
                         <div className="text-slate-600 mt-0.5">
                           {s.indiamart.enabled ? `Enabled · ${s.indiamart.token_hint || 'No token'}` : 'Disabled'}
@@ -1595,14 +1688,24 @@ export default function AdminDashboardPage() {
                       <div className={`rounded-xl border p-2.5 ${s.whatsapp.enabled && s.whatsapp.has_phone_id && s.whatsapp.has_token ? 'bg-emerald-50/70 border-emerald-200' : 'bg-slate-50 border-slate-200'}`}>
                         <div className="font-bold text-slate-800">WhatsApp API</div>
                         <div className="text-slate-600 mt-0.5">
-                          {s.whatsapp.enabled
-                            ? s.whatsapp.has_phone_id && s.whatsapp.has_token
-                              ? 'Configured'
-                              : 'Missing ID/Token'
-                            : 'Disabled'}
+                          {s.whatsapp.enabled ? (s.whatsapp.has_phone_id && s.whatsapp.has_token ? 'Configured' : 'Missing ID/Token') : 'Disabled'}
                         </div>
                       </div>
                     </div>
+
+                    {Array.isArray(s.recent_webhook_logs) && s.recent_webhook_logs.length > 0 && (
+                      <div className="rounded-xl bg-slate-50 border border-slate-200 p-2.5 space-y-1 text-[11px]">
+                        <div className="font-bold text-slate-700">Recent BS SANGNEX / IndiaMART Logs:</div>
+                        {s.recent_webhook_logs.map((lg, idx) => (
+                          <div key={idx} className="flex flex-wrap items-center justify-between gap-2">
+                            <span className={lg.status === 'failed' ? 'text-red-700 font-medium' : 'text-slate-600'}>
+                              [{lg.provider}] <strong>{lg.status.toUpperCase()}</strong>: {lg.error_message || '-'}
+                            </span>
+                            <span className="text-slate-400">{fmtDate(lg.created_at)}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
 
                     {syncResults[s.client_id] && (
                       <div className="rounded-lg bg-slate-900 text-white px-3 py-2 text-[11px] font-medium">
@@ -1616,82 +1719,59 @@ export default function AdminDashboardPage() {
           </div>
         )}
 
-        {/* TAB 10: UNMODERATED (UNREGISTERED SIGNUPS & ENQUIRIES -> EDIT & MAKE LIVE) */}
+        {/* TAB 10: UNMODERATED */}
         {activeTab === 'unmoderated' && (
           <div className="space-y-4">
             <div className="bg-white border border-slate-200 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="text-sm font-bold text-slate-900">Unmoderated Queue</h2>
                 <p className="text-xs text-slate-500">
-                  Tap any unregistered signup or enquiry below to fill missing details and make it live.
+                  Tap any unregistered signup, unverified email enquiry, or pending enquiry below to fill missing details and make it live.
                 </p>
               </div>
               <div className="flex items-center gap-1.5">
                 {['all', 'signup', 'enquiry'].map((f) => (
-                  <button
-                    key={f}
-                    type="button"
-                    onClick={() => setUnmodFilter(f)}
-                    className={`px-2.5 py-1 rounded-full text-[11px] font-semibold capitalize ${
-                      unmodFilter === f
-                        ? 'bg-indigo-600 text-white'
-                        : 'bg-slate-100 text-slate-700'
-                    }`}
-                  >
+                  <button key={f} type="button" onClick={() => setUnmodFilter(f)} className={`px-2.5 py-1 rounded-full text-[11px] font-semibold capitalize ${unmodFilter === f ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-700'}`}>
                     {f}
                   </button>
                 ))}
-                <button
-                  type="button"
-                  disabled={unmodLoading}
-                  onClick={loadUnmoderated}
-                  className="px-3 py-1 bg-slate-900 text-white rounded-lg text-[11px] font-semibold disabled:opacity-50"
-                >
+                <button type="button" disabled={unmodLoading} onClick={loadUnmoderated} className="px-3 py-1 bg-slate-900 text-white rounded-lg text-[11px] font-semibold disabled:opacity-50">
                   {unmodLoading ? 'Loading...' : 'Refresh'}
                 </button>
               </div>
             </div>
 
             {unmodLoading && unmodItems.length === 0 ? (
-              <div className="bg-white border rounded-2xl p-6 text-center text-xs text-slate-500">
-                Loading unmoderated queue...
-              </div>
+              <div className="bg-white border rounded-2xl p-6 text-center text-xs text-slate-500">Loading unmoderated queue...</div>
             ) : (
               <div className="space-y-2">
-                {unmodItems
-                  .filter((i) => unmodFilter === 'all' || i.item_type === unmodFilter)
-                  .map((item) => (
-                    <button
-                      key={`${item.item_type}-${item.id}`}
-                      type="button"
-                      onClick={() => openUnmodEditor(item)}
-                      className="w-full text-left bg-white border border-slate-200 hover:border-indigo-400 hover:bg-indigo-50/30 rounded-2xl p-4 transition flex flex-wrap items-center justify-between gap-2"
-                    >
-                      <div className="space-y-0.5">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                            item.item_type === 'signup'
-                              ? 'bg-amber-100 text-amber-800'
-                              : 'bg-blue-100 text-blue-800'
-                          }`}>
-                            {item.item_type === 'signup' ? 'Unregistered Signup' : 'Enquiry'}
-                          </span>
-                          <span className="font-bold text-sm text-slate-900">{item.name}</span>
-                        </div>
-                        <div className="text-xs text-slate-500">
-                          {item.phone || 'No phone'} · {item.email || 'No email'}
-                          {item.product_name ? ` · ${item.product_name}` : ''} · {fmtDate(item.created_at)}
-                        </div>
+                {unmodItems.filter((i) => unmodFilter === 'all' || i.item_type === unmodFilter).map((item) => (
+                  <button
+                    key={`${item.item_type}-${item.id}`}
+                    type="button"
+                    onClick={() => openUnmodEditor(item)}
+                    className="w-full text-left bg-white border border-slate-200 hover:border-indigo-400 hover:bg-indigo-50/30 rounded-2xl p-4 transition flex flex-wrap items-center justify-between gap-2"
+                  >
+                    <div className="space-y-0.5">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${item.item_type === 'signup' ? 'bg-amber-100 text-amber-800' : 'bg-blue-100 text-blue-800'}`}>
+                          {item.item_type === 'signup' ? 'Unregistered Signup' : 'Enquiry'}
+                        </span>
+                        {!item.email_verified && (
+                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-red-100 text-red-700">Unverified Email</span>
+                        )}
+                        <span className="font-bold text-sm text-slate-900">{item.name}</span>
                       </div>
-                      <span className="px-3 py-1.5 bg-indigo-600 text-white rounded-lg text-[11px] font-semibold">
-                        Fill &amp; Make Live →
-                      </span>
-                    </button>
-                  ))}
+                      <div className="text-xs text-slate-500">
+                        {item.phone || 'No phone'} · {item.email || 'No email'}
+                        {item.product_name ? ` · ${item.product_name}` : ''} · {fmtDate(item.created_at)}
+                      </div>
+                    </div>
+                    <span className="px-3 py-1.5 bg-indigo-600 text-white rounded-lg text-[11px] font-semibold">Fill &amp; Make Live →</span>
+                  </button>
+                ))}
                 {unmodItems.filter((i) => unmodFilter === 'all' || i.item_type === unmodFilter).length === 0 && (
-                  <div className="bg-white border rounded-2xl p-6 text-center text-xs text-slate-500">
-                    No unmoderated items right now.
-                  </div>
+                  <div className="bg-white border rounded-2xl p-6 text-center text-xs text-slate-500">No unmoderated items right now.</div>
                 )}
               </div>
             )}
@@ -1699,69 +1779,39 @@ export default function AdminDashboardPage() {
         )}
       </div>
 
-      {/* UNMODERATED EDIT & MAKE LIVE MODAL */}
+      {/* UNMODERATED MODAL */}
       {editUnmod && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <form
-            onSubmit={saveAndActivateUnmod}
-            className="bg-white rounded-2xl max-w-lg w-full p-5 space-y-3 shadow-xl max-h-[90vh] overflow-y-auto"
-          >
+          <form onSubmit={saveAndActivateUnmod} className="bg-white rounded-2xl max-w-lg w-full p-5 space-y-3 shadow-xl max-h-[90vh] overflow-y-auto">
             <div className="flex items-start justify-between gap-2">
               <div>
                 <h3 className="text-base font-bold text-slate-900">
                   {editUnmod.item_type === 'signup' ? 'Activate Unregistered Seller' : 'Edit & Make Enquiry Live'}
                 </h3>
-                <p className="text-xs text-slate-500">
-                  Fill in missing details and save to make it live immediately.
-                </p>
+                <p className="text-xs text-slate-500">Fill in missing details and save to make it live immediately.</p>
               </div>
-              <button
-                type="button"
-                onClick={() => setEditUnmod(null)}
-                className="text-xs font-bold text-slate-500 px-2 py-1"
-              >
-                Close
-              </button>
+              <button type="button" onClick={() => setEditUnmod(null)} className="text-xs font-bold text-slate-500 px-2 py-1">Close</button>
             </div>
 
             {editUnmod.item_type === 'signup' ? (
               <div className="space-y-2.5 text-xs">
                 <label className="block text-slate-600">
                   Company Name *
-                  <input
-                    required
-                    value={unmodForm.company_name || ''}
-                    onChange={(e) => setUnmodForm({ ...unmodForm, company_name: e.target.value })}
-                    className="mt-1 w-full px-3 py-2 border border-slate-200 rounded-lg"
-                  />
+                  <input required value={unmodForm.company_name || ''} onChange={(e) => setUnmodForm({ ...unmodForm, company_name: e.target.value })} className="mt-1 w-full px-3 py-2 border border-slate-200 rounded-lg" />
                 </label>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <label className="block text-slate-600">
                     Email *
-                    <input
-                      required
-                      type="email"
-                      value={unmodForm.email || ''}
-                      onChange={(e) => setUnmodForm({ ...unmodForm, email: e.target.value })}
-                      className="mt-1 w-full px-3 py-2 border border-slate-200 rounded-lg"
-                    />
+                    <input required type="email" value={unmodForm.email || ''} onChange={(e) => setUnmodForm({ ...unmodForm, email: e.target.value })} className="mt-1 w-full px-3 py-2 border border-slate-200 rounded-lg" />
                   </label>
                   <label className="block text-slate-600">
                     Phone
-                    <input
-                      value={unmodForm.phone || ''}
-                      onChange={(e) => setUnmodForm({ ...unmodForm, phone: e.target.value })}
-                      className="mt-1 w-full px-3 py-2 border border-slate-200 rounded-lg"
-                    />
+                    <input value={unmodForm.phone || ''} onChange={(e) => setUnmodForm({ ...unmodForm, phone: e.target.value })} className="mt-1 w-full px-3 py-2 border border-slate-200 rounded-lg" />
                   </label>
                 </div>
                 <label className="block text-slate-600">
                   Activate Plan
-                  <select
-                    value={unmodForm.plan_tier || 'trial'}
-                    onChange={(e) => setUnmodForm({ ...unmodForm, plan_tier: e.target.value })}
-                    className="mt-1 w-full px-3 py-2 border border-slate-200 rounded-lg"
-                  >
+                  <select value={unmodForm.plan_tier || 'trial'} onChange={(e) => setUnmodForm({ ...unmodForm, plan_tier: e.target.value })} className="mt-1 w-full px-3 py-2 border border-slate-200 rounded-lg">
                     <option value="trial">7-Day Trial</option>
                     <option value="basic">Basic Plan</option>
                     <option value="pro">Pro Plan</option>
@@ -1769,95 +1819,50 @@ export default function AdminDashboardPage() {
                 </label>
                 <label className="block text-slate-600">
                   Admin Notes
-                  <textarea
-                    rows={2}
-                    value={unmodForm.notes || ''}
-                    onChange={(e) => setUnmodForm({ ...unmodForm, notes: e.target.value })}
-                    className="mt-1 w-full px-3 py-2 border border-slate-200 rounded-lg"
-                  />
+                  <textarea rows={2} value={unmodForm.notes || ''} onChange={(e) => setUnmodForm({ ...unmodForm, notes: e.target.value })} className="mt-1 w-full px-3 py-2 border border-slate-200 rounded-lg" />
                 </label>
               </div>
             ) : (
               <div className="space-y-2.5 text-xs">
                 <label className="block text-slate-600">
                   Assign to Seller *
-                  <select
-                    required
-                    value={unmodForm.client_id || ''}
-                    onChange={(e) => setUnmodForm({ ...unmodForm, client_id: e.target.value })}
-                    className="mt-1 w-full px-3 py-2 border border-slate-200 rounded-lg"
-                  >
+                  <select required value={unmodForm.client_id || ''} onChange={(e) => setUnmodForm({ ...unmodForm, client_id: e.target.value })} className="mt-1 w-full px-3 py-2 border border-slate-200 rounded-lg">
                     <option value="">Select Seller</option>
                     {unmodClients.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.company_name || c.email} ({String(c.plan_tier || 'trial').toUpperCase()})
-                      </option>
+                      <option key={c.id} value={c.id}>{c.company_name || c.email} ({String(c.plan_tier || 'trial').toUpperCase()})</option>
                     ))}
                   </select>
                 </label>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <label className="block text-slate-600">
                     Buyer Name *
-                    <input
-                      required
-                      value={unmodForm.buyer_name || ''}
-                      onChange={(e) => setUnmodForm({ ...unmodForm, buyer_name: e.target.value })}
-                      className="mt-1 w-full px-3 py-2 border border-slate-200 rounded-lg"
-                    />
+                    <input required value={unmodForm.buyer_name || ''} onChange={(e) => setUnmodForm({ ...unmodForm, buyer_name: e.target.value })} className="mt-1 w-full px-3 py-2 border border-slate-200 rounded-lg" />
                   </label>
                   <label className="block text-slate-600">
                     Buyer Phone
-                    <input
-                      value={unmodForm.phone || ''}
-                      onChange={(e) => setUnmodForm({ ...unmodForm, phone: e.target.value })}
-                      className="mt-1 w-full px-3 py-2 border border-slate-200 rounded-lg"
-                    />
+                    <input value={unmodForm.phone || ''} onChange={(e) => setUnmodForm({ ...unmodForm, phone: e.target.value })} className="mt-1 w-full px-3 py-2 border border-slate-200 rounded-lg" />
                   </label>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <label className="block text-slate-600">
                     Buyer Email
-                    <input
-                      type="email"
-                      value={unmodForm.email || ''}
-                      onChange={(e) => setUnmodForm({ ...unmodForm, email: e.target.value })}
-                      className="mt-1 w-full px-3 py-2 border border-slate-200 rounded-lg"
-                    />
+                    <input type="email" value={unmodForm.email || ''} onChange={(e) => setUnmodForm({ ...unmodForm, email: e.target.value })} className="mt-1 w-full px-3 py-2 border border-slate-200 rounded-lg" />
                   </label>
                   <label className="block text-slate-600">
                     Product Name
-                    <input
-                      value={unmodForm.product_name || ''}
-                      onChange={(e) => setUnmodForm({ ...unmodForm, product_name: e.target.value })}
-                      className="mt-1 w-full px-3 py-2 border border-slate-200 rounded-lg"
-                    />
+                    <input value={unmodForm.product_name || ''} onChange={(e) => setUnmodForm({ ...unmodForm, product_name: e.target.value })} className="mt-1 w-full px-3 py-2 border border-slate-200 rounded-lg" />
                   </label>
                 </div>
                 <label className="block text-slate-600">
                   Requirement / Message
-                  <textarea
-                    rows={2}
-                    value={unmodForm.message || ''}
-                    onChange={(e) => setUnmodForm({ ...unmodForm, message: e.target.value })}
-                    className="mt-1 w-full px-3 py-2 border border-slate-200 rounded-lg"
-                  />
+                  <textarea rows={2} value={unmodForm.message || ''} onChange={(e) => setUnmodForm({ ...unmodForm, message: e.target.value })} className="mt-1 w-full px-3 py-2 border border-slate-200 rounded-lg" />
                 </label>
               </div>
             )}
 
             <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setEditUnmod(null)}
-                className="px-3 py-2 bg-slate-100 text-slate-700 rounded-lg text-xs font-semibold"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={busyId === 'unmod-save'}
-                className="px-4 py-2 bg-emerald-600 text-white rounded-lg text-xs font-semibold disabled:opacity-50"
-              >
+              <button type="button" onClick={() => setEditUnmod(null)} className="px-3 py-2 bg-slate-100 text-slate-700 rounded-lg text-xs font-semibold">Cancel</button>
+              <button type="submit" disabled={busyId === 'unmod-save'} className="px-4 py-2 bg-emerald-600 text-white rounded-lg text-xs font-semibold disabled:opacity-50">
                 {busyId === 'unmod-save' ? 'Saving...' : 'Save & Make Live'}
               </button>
             </div>
@@ -1865,26 +1870,16 @@ export default function AdminDashboardPage() {
         </div>
       )}
 
-      {/* READ-ONLY SELLER INSPECT + PLIVO / NOTES MODAL */}
+      {/* FULL SELLER EDIT, SAVE & DELETE MODAL */}
       {previewSeller && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-lg w-full p-5 space-y-3 shadow-xl max-h-[90vh] overflow-y-auto">
             <div className="flex items-start justify-between gap-2">
               <div>
-                <h3 className="text-base font-bold text-slate-900">
-                  {previewSeller.company_name || 'Seller Preview'}
-                </h3>
-                <p className="text-xs text-slate-500">
-                  Read-only snapshot · {previewSeller.email || '-'} · Plan: {previewSeller.tier.toUpperCase()}
-                </p>
+                <h3 className="text-base font-bold text-slate-900">Edit Seller: {previewSeller.company_name || 'Seller Details'}</h3>
+                <p className="text-xs text-slate-500">ID: {previewSeller.id} · Edit details, save changes, or delete seller.</p>
               </div>
-              <button
-                type="button"
-                onClick={() => setPreviewSeller(null)}
-                className="text-xs font-bold text-slate-500 px-2 py-1"
-              >
-                Close
-              </button>
+              <button type="button" onClick={() => setPreviewSeller(null)} className="text-xs font-bold text-slate-500 px-2 py-1">Close</button>
             </div>
 
             <div className="grid grid-cols-3 gap-2 text-center text-xs bg-slate-50 p-3 rounded-xl border border-slate-100">
@@ -1902,57 +1897,56 @@ export default function AdminDashboardPage() {
               </div>
             </div>
 
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+              <label className="text-slate-600 sm:col-span-2">
+                Company Name
+                <input type="text" value={companyDraft} onChange={(e) => setCompanyDraft(e.target.value)} className="mt-1 w-full px-2.5 py-1.5 border border-slate-200 rounded-lg" />
+              </label>
+              <label className="text-slate-600">
+                Contact Email
+                <input type="email" value={emailDraft} onChange={(e) => setEmailDraft(e.target.value)} placeholder="seller@company.com" className="mt-1 w-full px-2.5 py-1.5 border border-slate-200 rounded-lg" />
+              </label>
+              <label className="text-slate-600">
+                Phone / WhatsApp
+                <input type="text" value={phoneDraft} onChange={(e) => setPhoneDraft(e.target.value)} placeholder="+91..." className="mt-1 w-full px-2.5 py-1.5 border border-slate-200 rounded-lg" />
+              </label>
+              <label className="text-slate-600">
+                Plan Tier
+                <select value={planDraft} onChange={(e) => setPlanDraft(e.target.value)} className="mt-1 w-full px-2.5 py-1.5 border border-slate-200 rounded-lg">
+                  <option value="trial">Trial</option>
+                  <option value="basic">Basic</option>
+                  <option value="pro">Pro</option>
+                </select>
+              </label>
+              <label className="flex items-center gap-2 pt-5 text-slate-700 font-semibold cursor-pointer">
+                <input type="checkbox" checked={suspendedDraft} onChange={(e) => setSuspendedDraft(e.target.checked)} className="accent-red-600" />
+                <span>Account Suspended</span>
+              </label>
+            </div>
+
             <div className="grid grid-cols-2 gap-2 text-xs">
               <label className="text-slate-600">
                 Assigned Plivo Number (Phase 3)
-                <input
-                  type="text"
-                  value={plivoDraft}
-                  onChange={(e) => setPlivoDraft(e.target.value)}
-                  placeholder="+9122..."
-                  className="mt-1 w-full px-2.5 py-1.5 border border-slate-200 rounded-lg"
-                />
+                <input type="text" value={plivoDraft} onChange={(e) => setPlivoDraft(e.target.value)} placeholder="+9122..." className="mt-1 w-full px-2.5 py-1.5 border border-slate-200 rounded-lg" />
               </label>
               <label className="text-slate-600">
                 Voice Minutes Limit / Mo
-                <input
-                  type="number"
-                  value={minLimitDraft}
-                  onChange={(e) => setMinLimitDraft(Number(e.target.value))}
-                  className="mt-1 w-full px-2.5 py-1.5 border border-slate-200 rounded-lg"
-                />
+                <input type="number" value={minLimitDraft} onChange={(e) => setMinLimitDraft(Number(e.target.value))} className="mt-1 w-full px-2.5 py-1.5 border border-slate-200 rounded-lg" />
               </label>
             </div>
 
             <div className="rounded-xl border border-indigo-100 bg-indigo-50/40 p-3 space-y-2">
               <div className="flex items-center justify-between">
-                <div className="text-xs font-bold text-slate-900">
-                  Optional Pro Features (Basic / Trial Override)
-                </div>
+                <div className="text-xs font-bold text-slate-900">Optional Pro Features (Basic / Trial Override)</div>
                 {loadingFlags && <span className="text-[10px] text-slate-500">Loading...</span>}
               </div>
-              <p className="text-[11px] text-slate-600">
-                By default, Trial &amp; Basic show only core dashboard. Turn ON any Pro feature below for this seller.
-              </p>
+              <p className="text-[11px] text-slate-600">By default, Trial &amp; Basic show only core dashboard. Turn ON any Pro feature below for this seller.</p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1">
                 {OPTIONAL_PRO_FEATURES.map((feat) => {
                   const checked = Boolean(featureFlagsDraft[feat.key]);
                   return (
-                    <label
-                      key={feat.key}
-                      className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-slate-800 cursor-pointer hover:bg-slate-50"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={(e) =>
-                          setFeatureFlagsDraft((prev) => ({
-                            ...prev,
-                            [feat.key]: e.target.checked,
-                          }))
-                        }
-                        className="accent-indigo-600"
-                      />
+                    <label key={feat.key} className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-slate-800 cursor-pointer hover:bg-slate-50">
+                      <input type="checkbox" checked={checked} onChange={(e) => setFeatureFlagsDraft((prev) => ({ ...prev, [feat.key]: e.target.checked }))} className="accent-indigo-600" />
                       <span>{feat.label}</span>
                     </label>
                   );
@@ -1962,59 +1956,28 @@ export default function AdminDashboardPage() {
 
             <label className="block text-xs text-slate-600">
               Private Admin Notes
-              <textarea
-                rows={2}
-                value={sellerNoteDraft}
-                onChange={(e) => setSellerNoteDraft(e.target.value)}
-                placeholder="Internal remarks for this seller..."
-                className="mt-1 w-full px-2.5 py-1.5 border border-slate-200 rounded-lg"
-              />
+              <textarea rows={2} value={sellerNoteDraft} onChange={(e) => setSellerNoteDraft(e.target.value)} placeholder="Internal remarks for this seller..." className="mt-1 w-full px-2.5 py-1.5 border border-slate-200 rounded-lg" />
             </label>
 
-            <div className="flex justify-end gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => setPreviewSeller(null)}
-                className="px-3 py-1.5 bg-slate-100 text-slate-700 rounded-lg text-xs font-semibold"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={async () => {
-                  await updateClient(
-                    previewSeller.id,
-                    {
-                      plivo_number: plivoDraft,
-                      voice_minutes_limit: Number(minLimitDraft || 100),
-                      admin_notes: sellerNoteDraft,
-                    },
-                    'Seller controls saved'
-                  );
-                  try {
-                    const fRes = await fetch(`${BACKEND_URL}/api/crm/admin/client-access`, {
-                      method: 'PATCH',
-                      headers: { 'Content-Type': 'application/json' },
-                      body: JSON.stringify({
-                        client_id: previewSeller.id,
-                        feature_flags: featureFlagsDraft,
-                      }),
-                    });
-                    const fJson = await fRes.json().catch(() => ({}));
-                    if (!fRes.ok) {
-                      showToast(`Controls saved, feature flags failed: ${fJson.error || 'Run SQL migration'}`);
-                    } else {
-                      showToast('Seller controls & feature toggles saved');
-                    }
-                  } catch {
-                    showToast('Controls saved (could not reach backend for feature flags)');
-                  }
-                  setPreviewSeller(null);
-                }}
-                className="px-4 py-1.5 bg-blue-700 text-white rounded-lg text-xs font-semibold"
-              >
-                Save Controls
-              </button>
+            {confirmDelete && (
+              <div className="rounded-xl border border-red-200 bg-red-50 p-3 space-y-2 text-xs">
+                <p className="text-red-800 font-semibold">Delete &quot;{previewSeller.company_name}&quot;? Choose Archive (safe) or Permanent Delete.</p>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" disabled={busyId === `del-${previewSeller.id}`} onClick={() => deleteSellerNow('soft')} className="px-3 py-1.5 bg-amber-600 text-white rounded-lg font-semibold disabled:opacity-50">Archive / Suspend</button>
+                  <button type="button" disabled={busyId === `del-${previewSeller.id}`} onClick={() => deleteSellerNow('hard')} className="px-3 py-1.5 bg-red-700 text-white rounded-lg font-semibold disabled:opacity-50">Permanent Delete</button>
+                  <button type="button" onClick={() => setConfirmDelete(false)} className="px-3 py-1.5 bg-white border border-slate-200 text-slate-700 rounded-lg font-semibold">Cancel</button>
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+              <button type="button" onClick={() => setConfirmDelete((v) => !v)} className="px-3 py-1.5 bg-red-50 text-red-700 border border-red-200 rounded-lg text-xs font-semibold">Delete Seller</button>
+              <div className="flex gap-2">
+                <button type="button" onClick={() => setPreviewSeller(null)} className="px-3 py-1.5 bg-slate-100 text-slate-700 rounded-lg text-xs font-semibold">Cancel</button>
+                <button type="button" disabled={busyId === `save-${previewSeller.id}`} onClick={saveSellerAllChanges} className="px-4 py-1.5 bg-blue-700 text-white rounded-lg text-xs font-semibold disabled:opacity-50">
+                  {busyId === `save-${previewSeller.id}` ? 'Saving...' : 'Save All Changes'}
+                </button>
+              </div>
             </div>
           </div>
         </div>
