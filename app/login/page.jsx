@@ -4,28 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 
-const MAX_ATTEMPTS_BEFORE_OTP = 2;
-const MAX_OTP_PER_DAY = 3;
-
-function getTodayKey() {
-  return new Date().toISOString().slice(0, 10);
-}
-
-function getLocalAttempts() {
-  if (typeof window === 'undefined') return 0;
-  try {
-    const raw = JSON.parse(localStorage.getItem('bs_login_attempts') || '{}');
-    if (raw.day === getTodayKey()) return Number(raw.count || 0);
-  } catch (_) {}
-  return 0;
-}
-
-function saveLocalAttempts(count) {
-  if (typeof window === 'undefined') return;
-  try {
-    localStorage.setItem('bs_login_attempts', JSON.stringify({ day: getTodayKey(), count }));
-  } catch (_) {}
-}
+const RESEND_COOLDOWN_SEC = 30;
 
 export default function LoginPage() {
   const router = useRouter();
@@ -36,13 +15,10 @@ export default function LoginPage() {
   const [phone, setPhone] = useState('');
   const [website, setWebsite] = useState('');
 
-  // Attempt tracking & OTP state
-  const [failedAttempts, setFailedAttempts] = useState(0);
-  const [showOtpLogin, setShowOtpLogin] = useState(false);
+  // Direct OTP + Magic Link state
   const [otpSent, setOtpSent] = useState(false);
   const [otpCode, setOtpCode] = useState('');
-  const [otpRemaining, setOtpRemaining] = useState(MAX_OTP_PER_DAY);
-  const [linkSentOnce, setLinkSentOnce] = useState(false);
+  const [cooldown, setCooldown] = useState(0);
 
   const [loading, setLoading] = useState(false);
   const [msg, setMsg] = useState('');
@@ -86,21 +62,20 @@ export default function LoginPage() {
     return () => clearTimeout(t);
   }, [mode, companyName, fullName, phone, email, website]);
 
+  // Resend cooldown timer
   useEffect(() => {
-    const saved = getLocalAttempts();
-    setFailedAttempts(saved);
-    if (saved >= MAX_ATTEMPTS_BEFORE_OTP) {
-      setShowOtpLogin(true);
-    }
+    if (cooldown <= 0) return;
+    const t = setTimeout(() => setCooldown((c) => Math.max(0, c - 1)), 1000);
+    return () => clearTimeout(t);
+  }, [cooldown]);
 
-    // Redirect immediately if already logged in (stays signed in until explicit logout)
+  useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
       if (session) router.replace('/dashboard');
     });
 
     const { data: authListener } = supabase.auth.onAuthStateChange((event, session) => {
       if (session && (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED')) {
-        saveLocalAttempts(0);
         router.replace('/dashboard');
       }
     });
@@ -109,22 +84,6 @@ export default function LoginPage() {
       authListener?.subscription?.unsubscribe();
     };
   }, [router]);
-
-  function recordFailedAttempt(errorMessage) {
-    const next = failedAttempts + 1;
-    setFailedAttempts(next);
-    saveLocalAttempts(next);
-    if (next >= MAX_ATTEMPTS_BEFORE_OTP) {
-      setShowOtpLogin(true);
-      setIsError(true);
-      setMsg(
-        `${errorMessage} (${next} failed attempts — Login with Email OTP is now unlocked below.)`
-      );
-    } else {
-      setIsError(true);
-      setMsg(`${errorMessage} (Attempt ${next}/${MAX_ATTEMPTS_BEFORE_OTP} before OTP option unlocks.)`);
-    }
-  }
 
   async function handleGoogleLogin() {
     setLoading(true);
@@ -144,22 +103,18 @@ export default function LoginPage() {
 
     setLoading(false);
     if (error) {
-      recordFailedAttempt(`Google login failed: ${error.message}`);
+      setIsError(true);
+      setMsg(`Google login failed: ${error.message}`);
     }
   }
 
-  async function handleMagicLinkOrRegister(e) {
-    e.preventDefault();
+  async function sendEmailOtp() {
     const cleanEmail = email.trim().toLowerCase();
-    if (!cleanEmail || !cleanEmail.includes('@')) {
+    if (!cleanEmail || !cleanEmail.includes('@') || !cleanEmail.includes('.')) {
       setIsError(true);
       setMsg('Please enter a valid email address.');
       return;
     }
-
-    setLoading(true);
-    setMsg('');
-    setIsError(false);
 
     const options = {
       shouldCreateUser: true,
@@ -168,9 +123,14 @@ export default function LoginPage() {
 
     if (mode === 'register') {
       if (!companyName.trim()) {
-        setLoading(false);
         setIsError(true);
         setMsg('Please enter your Company Name.');
+        return;
+      }
+      const digits = phone.replace(/\D/g, '');
+      if (phone.trim() && digits.length < 10) {
+        setIsError(true);
+        setMsg('Please enter a valid 10-digit mobile number.');
         return;
       }
       options.data = {
@@ -182,6 +142,10 @@ export default function LoginPage() {
       await captureSignupLead({ status: 'link_sent' });
     }
 
+    setLoading(true);
+    setMsg('');
+    setIsError(false);
+
     const { error } = await supabase.auth.signInWithOtp({
       email: cleanEmail,
       options,
@@ -189,78 +153,27 @@ export default function LoginPage() {
 
     setLoading(false);
     if (error) {
-      recordFailedAttempt(`Login link error: ${error.message}`);
-    } else {
-      setIsError(false);
-      setLinkSentOnce(true);
-      setMsg('Login link sent! Please check your Gmail inbox (and Spam folder).');
+      setIsError(true);
+      setMsg(`Could not send OTP: ${error.message}`);
+      return;
     }
+
+    setOtpSent(true);
+    setOtpCode('');
+    setCooldown(RESEND_COOLDOWN_SEC);
+    setIsError(false);
+    setMsg(`6-digit OTP & login link sent to ${cleanEmail}. Check your inbox (and Spam folder).`);
   }
 
-  async function handleSendOtp() {
-    const cleanEmail = email.trim().toLowerCase();
-    if (!cleanEmail || !cleanEmail.includes('@')) {
-      setIsError(true);
-      setMsg('Please enter your registered email address first.');
-      return;
-    }
-
-    setLoading(true);
-    setMsg('');
-    setIsError(false);
-
-    // Server-side daily limit check (max 3 OTPs per seller per day)
-    try {
-      const { data: limitData, error: limitErr } = await supabase.rpc('check_and_log_otp', {
-        p_email: cleanEmail,
-      });
-
-      if (limitErr) {
-        // If RPC is not installed yet, show clear setup message instead of bypassing limit
-        setLoading(false);
-        setIsError(true);
-        setMsg('OTP limit service not configured. Please contact support or use Gmail login.');
-        return;
-      }
-
-      if (!limitData?.allowed) {
-        setOtpRemaining(0);
-        setLoading(false);
-        setIsError(true);
-        setMsg(`Daily OTP limit reached (${MAX_OTP_PER_DAY}/${MAX_OTP_PER_DAY}). Please try again tomorrow or use Login with Gmail.`);
-        return;
-      }
-
-      setOtpRemaining(Number(limitData.remaining ?? 0));
-    } catch (_) {
-      setLoading(false);
-      setIsError(true);
-      setMsg('Could not verify daily OTP limit. Please use Login with Gmail.');
-      return;
-    }
-
-    const { error } = await supabase.auth.signInWithOtp({
-      email: cleanEmail,
-      options: {
-        shouldCreateUser: false,
-      },
-    });
-
-    setLoading(false);
-    if (error) {
-      setIsError(true);
-      setMsg(`OTP error: ${error.message}`);
-    } else {
-      setOtpSent(true);
-      setIsError(false);
-      setMsg('6-digit OTP sent to your email. Please enter it below to sign in.');
-    }
+  async function handleFormSubmit(e) {
+    e.preventDefault();
+    await sendEmailOtp();
   }
 
   async function handleVerifyOtp(e) {
     e.preventDefault();
     const cleanEmail = email.trim().toLowerCase();
-    const cleanToken = otpCode.trim();
+    const cleanToken = otpCode.replace(/\D/g, '').trim();
     if (!cleanEmail || cleanToken.length < 6) {
       setIsError(true);
       setMsg('Please enter the 6-digit OTP from your email.');
@@ -271,21 +184,30 @@ export default function LoginPage() {
     setMsg('');
     setIsError(false);
 
-    const { data, error } = await supabase.auth.verifyOtp({
+    // Try standard email OTP first; for first-time unconfirmed signups fallback to 'signup'
+    let result = await supabase.auth.verifyOtp({
       email: cleanEmail,
       token: cleanToken,
       type: 'email',
     });
 
+    if (result.error && mode === 'register') {
+      const retry = await supabase.auth.verifyOtp({
+        email: cleanEmail,
+        token: cleanToken,
+        type: 'signup',
+      });
+      if (!retry.error) result = retry;
+    }
+
     setLoading(false);
-    if (error) {
+    if (result.error) {
       setIsError(true);
-      setMsg(`Invalid or expired OTP: ${error.message}`);
+      setMsg(`Invalid or expired OTP: ${result.error.message}`);
       return;
     }
 
-    if (data?.session) {
-      saveLocalAttempts(0);
+    if (result.data?.session) {
       router.replace('/dashboard');
     }
   }
@@ -307,7 +229,9 @@ export default function LoginPage() {
             onClick={() => {
               setMode('login');
               setMsg('');
+              setIsError(false);
               setOtpSent(false);
+              setOtpCode('');
             }}
             className={`py-2 rounded-lg transition ${
               mode === 'login' ? 'bg-white text-blue-600 shadow-sm' : 'text-gray-600'
@@ -320,7 +244,9 @@ export default function LoginPage() {
             onClick={() => {
               setMode('register');
               setMsg('');
+              setIsError(false);
               setOtpSent(false);
+              setOtpCode('');
             }}
             className={`py-2 rounded-lg transition ${
               mode === 'register' ? 'bg-white text-blue-600 shadow-sm' : 'text-gray-600'
@@ -364,168 +290,148 @@ export default function LoginPage() {
           <div className="flex-1 h-px bg-gray-200" />
         </div>
 
-        {/* Email Login Link / Registration Form */}
-        <form onSubmit={handleMagicLinkOrRegister} className="space-y-4">
-          {mode === 'register' && (
-            <>
-              <div>
-                <label className="block text-xs font-medium text-gray-700 mb-1">
-                  Company Name *
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. BS Sangnex Enterprises"
-                  value={companyName}
-                  onChange={(e) => setCompanyName(e.target.value)}
-                  className="w-full p-3 border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-gray-700 mb-1">
-                  Full Name
-                </label>
-                <input
-                  type="text"
-                  placeholder="Your full name"
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  className="w-full p-3 border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        {/* Step 1: Email / Registration Form */}
+        {!otpSent ? (
+          <form onSubmit={handleFormSubmit} className="space-y-4">
+            {mode === 'register' && (
+              <>
                 <div>
                   <label className="block text-xs font-medium text-gray-700 mb-1">
-                    Mobile Number
-                  </label>
-                  <input
-                    type="tel"
-                    placeholder="10-digit mobile"
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    className="w-full p-3 border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-gray-700 mb-1">
-                    Website (Optional)
+                    Company Name *
                   </label>
                   <input
                     type="text"
-                    placeholder="https://example.com"
-                    value={website}
-                    onChange={(e) => setWebsite(e.target.value)}
+                    required
+                    placeholder="e.g. BS Sangnex Enterprises"
+                    value={companyName}
+                    onChange={(e) => setCompanyName(e.target.value)}
                     className="w-full p-3 border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                   />
                 </div>
-              </div>
-            </>
-          )}
 
-          <div>
-            <label htmlFor="email" className="block text-xs font-medium text-gray-700 mb-1">
-              Email ID *
-            </label>
-            <input
-              id="email"
-              name="email"
-              type="email"
-              autoComplete="email"
-              required
-              placeholder="name@company.com"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              className="w-full p-3 border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-            />
-          </div>
+                <div>
+                  <label className="block text-xs font-medium text-gray-700 mb-1">
+                    Full Name
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Your full name"
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    className="w-full p-3 border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
 
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full py-3 bg-blue-600 text-white rounded-xl text-sm font-semibold hover:bg-blue-700 disabled:opacity-50"
-          >
-            {loading
-              ? 'Please wait...'
-              : mode === 'register'
-              ? 'Register & Send Login Link'
-              : 'Send Login Link to Email'}
-          </button>
-        </form>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-gray-700 mb-1">
+                      Mobile Number
+                    </label>
+                    <input
+                      type="tel"
+                      placeholder="10-digit mobile"
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value)}
+                      className="w-full p-3 border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-gray-700 mb-1">
+                      Website (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="https://example.com"
+                      value={website}
+                      onChange={(e) => setWebsite(e.target.value)}
+                      className="w-full p-3 border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    />
+                  </div>
+                </div>
+              </>
+            )}
 
-        {mode === 'login' && linkSentOnce && !showOtpLogin && (
-          <button
-            type="button"
-            onClick={() => {
-              const next = failedAttempts + 1;
-              setFailedAttempts(next);
-              saveLocalAttempts(next);
-              if (next >= MAX_ATTEMPTS_BEFORE_OTP) {
-                setShowOtpLogin(true);
-                setIsError(false);
-                setMsg('Email OTP login is now unlocked below.');
-              } else {
-                setIsError(false);
-                setMsg(`Please retry the login link once more (${next}/${MAX_ATTEMPTS_BEFORE_OTP} attempts before OTP unlocks).`);
-              }
-            }}
-            className="w-full text-center text-xs font-medium text-blue-600 hover:underline"
-          >
-            Didn&apos;t receive the login link?
-          </button>
-        )}
-
-        {/* OTP Fallback — Unlocked strictly after 2 attempts, max 3 OTPs per day */}
-        {mode === 'login' && showOtpLogin && (
-          <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold text-amber-900">Login with OTP (Fallback)</span>
-              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
-                {otpRemaining}/{MAX_OTP_PER_DAY} left today
-              </span>
+            <div>
+              <label htmlFor="email" className="block text-xs font-medium text-gray-700 mb-1">
+                Email ID *
+              </label>
+              <input
+                id="email"
+                name="email"
+                type="email"
+                autoComplete="email"
+                required
+                placeholder="name@company.com"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="w-full p-3 border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
             </div>
 
-            {!otpSent ? (
+            <button
+              type="submit"
+              disabled={loading}
+              className="w-full py-3 bg-blue-600 text-white rounded-xl text-sm font-semibold hover:bg-blue-700 disabled:opacity-50"
+            >
+              {loading
+                ? 'Sending OTP...'
+                : mode === 'register'
+                ? 'Register & Send OTP'
+                : 'Send Login OTP to Email'}
+            </button>
+          </form>
+        ) : (
+          /* Step 2: Direct 6-Digit OTP Verification Box */
+          <form onSubmit={handleVerifyOtp} className="space-y-4 p-4 rounded-xl bg-blue-50 border border-blue-200">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-blue-900">Enter 6-Digit Email OTP</span>
               <button
                 type="button"
-                onClick={handleSendOtp}
-                disabled={loading || otpRemaining <= 0}
-                className="w-full py-2.5 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-semibold disabled:opacity-50"
+                onClick={() => {
+                  setOtpSent(false);
+                  setOtpCode('');
+                  setMsg('');
+                  setIsError(false);
+                }}
+                className="text-[11px] font-semibold text-blue-700 hover:underline"
               >
-                {otpRemaining <= 0 ? 'Daily OTP Limit Reached (3/3)' : 'Send 6-Digit OTP to Email'}
+                Change Email
               </button>
-            ) : (
-              <form onSubmit={handleVerifyOtp} className="space-y-2.5">
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={6}
-                  placeholder="Enter 6-digit OTP"
-                  value={otpCode}
-                  onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                  className="w-full p-2.5 border border-amber-300 bg-white rounded-xl text-sm text-center font-mono tracking-widest focus:outline-none focus:ring-2 focus:ring-amber-500"
-                />
-                <div className="flex gap-2">
-                  <button
-                    type="submit"
-                    disabled={loading || otpCode.length < 6}
-                    className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold disabled:opacity-50"
-                  >
-                    Verify OTP &amp; Login
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleSendOtp}
-                    disabled={loading || otpRemaining <= 0}
-                    className="px-3 py-2.5 bg-white border border-amber-300 text-amber-900 rounded-xl text-xs font-semibold disabled:opacity-50"
-                  >
-                    Resend
-                  </button>
-                </div>
-              </form>
-            )}
-          </div>
+            </div>
+
+            <p className="text-xs text-slate-600">
+              Sent to <strong>{email.trim().toLowerCase()}</strong>. You can enter the OTP below or click the button in your email.
+            </p>
+
+            <input
+              type="text"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={6}
+              autoFocus
+              placeholder="------"
+              value={otpCode}
+              onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              className="w-full p-3 border border-blue-300 bg-white rounded-xl text-2xl font-bold text-center font-mono tracking-[0.4em] text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+            />
+
+            <button
+              type="submit"
+              disabled={loading || otpCode.length < 6}
+              className="w-full py-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-sm font-semibold disabled:opacity-50"
+            >
+              {loading ? 'Verifying...' : 'Verify OTP & Open Dashboard'}
+            </button>
+
+            <button
+              type="button"
+              onClick={sendEmailOtp}
+              disabled={loading || cooldown > 0}
+              className="w-full py-2 bg-white border border-blue-200 text-blue-800 rounded-xl text-xs font-semibold hover:bg-blue-100 disabled:opacity-50"
+            >
+              {cooldown > 0 ? `Resend OTP in ${cooldown}s` : 'Resend OTP'}
+            </button>
+          </form>
         )}
 
         {msg && (
