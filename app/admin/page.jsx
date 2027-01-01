@@ -2,7 +2,17 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { supabase } from '@/lib/supabase';
+import { adminSupabase as supabase } from '@/lib/supabase';
+
+async function adminFetch(url, opts = {}) {
+  const { data } = await supabase.auth.getSession();
+  const token = data?.session?.access_token || '';
+  const headers = {
+    ...(opts.headers || {}),
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  };
+  return fetch(url, { ...opts, headers });
+}
 
 const BACKEND_URL = 'https://akd-saas-backend.onrender.com';
 
@@ -189,7 +199,7 @@ export default function AdminDashboardPage() {
     if (!previewSeller) return;
     setBusyId(`save-${previewSeller.id}`);
     try {
-      const r = await fetch(`${BACKEND_URL}/api/crm/admin/clients/${previewSeller.id}`, {
+      const r = await adminFetch(`${BACKEND_URL}/api/crm/admin/clients/${previewSeller.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -223,7 +233,7 @@ export default function AdminDashboardPage() {
     if (!previewSeller) return;
     setBusyId(`del-${previewSeller.id}`);
     try {
-      const r = await fetch(
+      const r = await adminFetch(
         `${BACKEND_URL}/api/crm/admin/clients/${previewSeller.id}?mode=${mode}`,
         { method: 'DELETE' }
       );
@@ -277,7 +287,7 @@ export default function AdminDashboardPage() {
   async function loadUnmoderated() {
     setUnmodLoading(true);
     try {
-      const r = await fetch(`${BACKEND_URL}/api/crm/admin/unmoderated`);
+      const r = await adminFetch(`${BACKEND_URL}/api/crm/admin/unmoderated`);
       const j = await r.json();
       if (j?.ok) {
         setUnmodItems(j.items || []);
@@ -323,7 +333,7 @@ export default function AdminDashboardPage() {
     e.preventDefault();
     setBusyId('unmod-save');
     try {
-      const r = await fetch(`${BACKEND_URL}/api/crm/admin/unmoderated/activate`, {
+      const r = await adminFetch(`${BACKEND_URL}/api/crm/admin/unmoderated/activate`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(unmodForm),
@@ -353,7 +363,7 @@ export default function AdminDashboardPage() {
         status: nextStatus,
         limit: '60',
       });
-      const r = await fetch(`${BACKEND_URL}/api/crm/admin/webhook-logs?${qs.toString()}`);
+      const r = await adminFetch(`${BACKEND_URL}/api/crm/admin/webhook-logs?${qs.toString()}`);
       const j = await r.json();
       if (j?.ok) {
         setWebhookLogs(j.logs || []);
@@ -372,7 +382,7 @@ export default function AdminDashboardPage() {
   async function clearWebhookLogs() {
     setBusyId('clear-wlogs');
     try {
-      const r = await fetch(
+      const r = await adminFetch(
         `${BACKEND_URL}/api/crm/admin/webhook-logs?provider=${encodeURIComponent(webhookProviderFilter)}`,
         { method: 'DELETE' }
       );
@@ -394,7 +404,7 @@ export default function AdminDashboardPage() {
   async function loadSyncStatus() {
     setSyncLoading(true);
     try {
-      const r = await fetch(`${BACKEND_URL}/api/crm/admin/sync-status`);
+      const r = await adminFetch(`${BACKEND_URL}/api/crm/admin/sync-status`);
       const j = await r.json();
       if (j?.ok) setSyncList(j.sellers || []);
       else showToast(j?.error || 'Could not load sync status');
@@ -408,7 +418,7 @@ export default function AdminDashboardPage() {
   async function runTradeIndiaSyncNow(clientId) {
     setBusyId(`ti-${clientId}`);
     try {
-      const r = await fetch(`${BACKEND_URL}/api/crm/admin/sync-tradeindia/${clientId}`, {
+      const r = await adminFetch(`${BACKEND_URL}/api/crm/admin/sync-tradeindia/${clientId}`, {
         method: 'POST',
       });
       const j = await r.json();
@@ -430,7 +440,7 @@ export default function AdminDashboardPage() {
     setBusyId(`${provider}-${clientId}`);
     const label = provider === 'indiamart' ? 'IndiaMART' : 'BS SANGNEX';
     try {
-      const r = await fetch(
+      const r = await adminFetch(
         `${BACKEND_URL}/api/crm/admin/test-webhook/${clientId}?provider=${encodeURIComponent(provider)}`,
         { method: 'POST' }
       );
@@ -817,7 +827,18 @@ export default function AdminDashboardPage() {
           <h1 className="text-lg font-bold text-red-700">Admin Access Restricted</h1>
           <p className="text-xs text-slate-600">Signed in as: <strong>{user.email}</strong></p>
           <p className="text-xs text-red-700 bg-red-50 p-2.5 rounded-lg border border-red-100">{errorMsg}</p>
-          <div className="flex gap-2">
+          <div className="flex gap-2 flex-wrap">
+            <button
+              type="button"
+              onClick={async () => {
+                await supabase.auth.signOut();
+                setUser(null);
+                setErrorMsg('');
+              }}
+              className="flex-1 py-2 bg-red-600 hover:bg-red-700 text-white rounded-xl text-xs font-semibold"
+            >
+              Switch Email / Sign Out
+            </button>
             <button type="button" onClick={loadOverview} className="flex-1 py-2 bg-slate-900 text-white rounded-xl text-xs font-semibold">
               Retry
             </button>
