@@ -136,6 +136,10 @@ export default function AdminDashboardPage() {
   const [adminLoginEmail, setAdminLoginEmail] = useState('akdbusinesssaas@gmail.com');
   const [adminLoginBusy, setAdminLoginBusy] = useState(false);
   const [adminLoginMsg, setAdminLoginMsg] = useState('');
+  const [adminLoginError, setAdminLoginError] = useState(false);
+  const [adminOtpSent, setAdminOtpSent] = useState(false);
+  const [adminOtpCode, setAdminOtpCode] = useState('');
+  const [adminOtpCooldown, setAdminOtpCooldown] = useState(0);
 
   // Signup notes draft map
   const [signupNotes, setSignupNotes] = useState({});
@@ -253,34 +257,86 @@ export default function AdminDashboardPage() {
     }
   }
 
+  useEffect(() => {
+    if (adminOtpCooldown <= 0) return;
+    const t = setTimeout(() => setAdminOtpCooldown((c) => Math.max(0, c - 1)), 1000);
+    return () => clearTimeout(t);
+  }, [adminOtpCooldown]);
+
   async function handleAdminGoogleLogin() {
     setAdminLoginBusy(true);
     setAdminLoginMsg('');
+    setAdminLoginError(false);
     const { error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: { redirectTo: `${window.location.origin}/admin/` },
     });
     if (error) {
+      setAdminLoginError(true);
       setAdminLoginMsg(error.message || 'Google login failed');
       setAdminLoginBusy(false);
     }
   }
 
   async function handleAdminMagicLink(e) {
-    e.preventDefault();
-    const em = adminLoginEmail.trim();
-    if (!em) return;
+    if (e && e.preventDefault) e.preventDefault();
+    const em = adminLoginEmail.trim().toLowerCase();
+    if (!em || !em.includes('@')) {
+      setAdminLoginError(true);
+      setAdminLoginMsg('Please enter a valid admin email address.');
+      return;
+    }
     setAdminLoginBusy(true);
     setAdminLoginMsg('');
+    setAdminLoginError(false);
     const { error } = await supabase.auth.signInWithOtp({
       email: em,
-      options: { emailRedirectTo: `${window.location.origin}/admin/` },
+      options: {
+        shouldCreateUser: false,
+        emailRedirectTo: `${window.location.origin}/admin/`,
+      },
     });
     setAdminLoginBusy(false);
     if (error) {
-      setAdminLoginMsg(error.message || 'Could not send login link');
+      setAdminLoginError(true);
+      setAdminLoginMsg(error.message || 'Could not send admin OTP');
     } else {
-      setAdminLoginMsg(`Login link sent to ${em}. Open it to land directly in /admin.`);
+      setAdminOtpSent(true);
+      setAdminOtpCode('');
+      setAdminOtpCooldown(30);
+      setAdminLoginError(false);
+      setAdminLoginMsg(`6-digit OTP & login link sent to ${em}. Enter the OTP below or click the email button.`);
+    }
+  }
+
+  async function handleAdminVerifyOtp(e) {
+    e.preventDefault();
+    const em = adminLoginEmail.trim().toLowerCase();
+    const tok = adminOtpCode.replace(/\D/g, '').trim();
+    if (!em || tok.length < 6) {
+      setAdminLoginError(true);
+      setAdminLoginMsg('Please enter the 6-digit OTP from your email.');
+      return;
+    }
+    setAdminLoginBusy(true);
+    setAdminLoginMsg('');
+    setAdminLoginError(false);
+    const { data, error } = await supabase.auth.verifyOtp({
+      email: em,
+      token: tok,
+      type: 'email',
+    });
+    setAdminLoginBusy(false);
+    if (error) {
+      setAdminLoginError(true);
+      setAdminLoginMsg(`Invalid or expired OTP: ${error.message}`);
+      return;
+    }
+    if (data?.session?.user) {
+      setUser(data.session.user);
+      setAdminOtpSent(false);
+      setAdminOtpCode('');
+      await loadOverview();
     }
   }
 
@@ -793,25 +849,75 @@ export default function AdminDashboardPage() {
             <span>Continue with Google (Admin)</span>
           </button>
           <div className="text-center text-[11px] font-semibold text-slate-400">OR</div>
-          <form onSubmit={handleAdminMagicLink} className="space-y-2.5">
-            <input
-              type="email"
-              required
-              value={adminLoginEmail}
-              onChange={(e) => setAdminLoginEmail(e.target.value)}
-              placeholder="admin@email.com"
-              className="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-sm"
-            />
-            <button
-              type="submit"
-              disabled={adminLoginBusy}
-              className="w-full py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-sm font-semibold disabled:opacity-50"
-            >
-              {adminLoginBusy ? 'Sending...' : 'Send Admin Login Link'}
-            </button>
-          </form>
+          {!adminOtpSent ? (
+            <form onSubmit={handleAdminMagicLink} className="space-y-2.5">
+              <input
+                type="email"
+                required
+                value={adminLoginEmail}
+                onChange={(e) => setAdminLoginEmail(e.target.value)}
+                placeholder="admin@email.com"
+                className="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-sm"
+              />
+              <button
+                type="submit"
+                disabled={adminLoginBusy}
+                className="w-full py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-sm font-semibold disabled:opacity-50"
+              >
+                {adminLoginBusy ? 'Sending OTP...' : 'Send Admin Login OTP'}
+              </button>
+            </form>
+          ) : (
+            <form onSubmit={handleAdminVerifyOtp} className="space-y-2.5 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-slate-800">Enter 6-Digit Admin OTP</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAdminOtpSent(false);
+                    setAdminOtpCode('');
+                    setAdminLoginMsg('');
+                    setAdminLoginError(false);
+                  }}
+                  className="text-[11px] font-semibold text-blue-600 hover:underline"
+                >
+                  Change Email
+                </button>
+              </div>
+              <input
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={6}
+                autoFocus
+                value={adminOtpCode}
+                onChange={(e) => setAdminOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                placeholder="------"
+                className="w-full px-3 py-2.5 border border-slate-300 bg-white rounded-xl text-xl font-bold text-center font-mono tracking-[0.4em] text-slate-900"
+              />
+              <button
+                type="submit"
+                disabled={adminLoginBusy || adminOtpCode.length < 6}
+                className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-sm font-semibold disabled:opacity-50"
+              >
+                {adminLoginBusy ? 'Verifying...' : 'Verify OTP & Open Admin'}
+              </button>
+              <button
+                type="button"
+                onClick={handleAdminMagicLink}
+                disabled={adminLoginBusy || adminOtpCooldown > 0}
+                className="w-full py-2 bg-white border border-slate-300 text-slate-700 rounded-xl text-xs font-semibold hover:bg-slate-100 disabled:opacity-50"
+              >
+                {adminOtpCooldown > 0 ? `Resend OTP in ${adminOtpCooldown}s` : 'Resend OTP'}
+              </button>
+            </form>
+          )}
           {adminLoginMsg && (
-            <p className="text-xs text-center text-emerald-700 bg-emerald-50 border border-emerald-100 rounded-lg p-2">
+            <p className={`text-xs text-center rounded-lg p-2 border ${
+              adminLoginError
+                ? 'text-red-700 bg-red-50 border-red-100'
+                : 'text-emerald-700 bg-emerald-50 border-emerald-100'
+            }`}>
               {adminLoginMsg}
             </p>
           )}
